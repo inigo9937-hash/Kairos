@@ -1,0 +1,23 @@
+{
+  "name": "kairos-edu",
+  "version": "0.3.0",
+  "private": true,
+  "description": "KAIROS EDU · Plataforma de aprendizaje adaptativo (MVP)",
+  "workspaces": [
+    "packages/engine",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w server & npm run dev -w client",
+    "build": "npm run build -w client && npm run build -w server",
+    "start": "npm run start -w server",
+    "test": "npm test -w packages/engine && npm test -w server",
+    "typecheck": "npm run typecheck -w packages/engine && npm run typecheck -w server && npm run typecheck -w client",
+    "seed": "npm run seed -w server"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "UNLICENSED"
+}

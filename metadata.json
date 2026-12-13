@@ -1,0 +1,6 @@
+{
+  "name": "KAIROS EDU",
+  "description": "Plataforma de aprendizaje adaptativo e inclusivo de fracciones para 5.º de Primaria (ES/EU/EN) con tutor 1-a-1, panel docente y resumen familiar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
