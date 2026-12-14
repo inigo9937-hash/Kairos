@@ -1,13 +1,21 @@
 package com.example.data.local
 
 import com.example.domain.engine.BktEngine
+import com.example.domain.engine.TransversalProjectEngine
+import com.example.domain.model.AppLang
 import com.example.domain.model.BadgeId
+import com.example.domain.model.CurriculumSubject
 import com.example.domain.model.ErrorPattern
+import com.example.domain.model.GradeCourse
+import com.example.domain.model.IntelligenceProfile
+import com.example.domain.model.IntelligenceType
 import com.example.domain.model.InterestTopic
 import com.example.domain.model.MoodState
 import com.example.domain.model.Pictogram
 import com.example.domain.model.PresentationFormat
 import com.example.domain.model.SkillId
+import com.example.domain.model.TransversalAxis
+import com.example.domain.model.TransversalProject
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -45,6 +53,7 @@ object DemoSeeder {
       code = DEMO_CLASS_CODE,
       name = "5.º B · Fracciones",
       createdAt = now - 14L * 86_400_000L,
+      gradeCourse = GradeCourse.EP_5.code,
     )
     dao.insertClassroom(classroom)
 
@@ -81,6 +90,12 @@ object DemoSeeder {
       val i1 = interests[(num - 1) % interests.size]
       val i2 = interests[(num + 1) % interests.size]
 
+      val miProfile = if (isUncalibrated) {
+        IntelligenceProfile.defaultBaseline()
+      } else {
+        seededProfileForStudent(num)
+      }
+
       students += StudentEntity(
         id = id,
         classroomId = DEMO_CLASS_ID,
@@ -102,6 +117,14 @@ object DemoSeeder {
         fatigueFlag = isFatigued,
         practiceMinutesWeek = if (isUncalibrated) 0 else 18 + (num * 4) % 42,
         updatedAt = now - (num * 180_000L),
+        miScoresCsv = if (isUncalibrated) "" else miProfile.toCsv(),
+        teacherAnchorIntelligence = if (isFatigued) IntelligenceType.VISUAL_SPATIAL.code else "",
+        teacherTargetIntelligence = if (isFatigued) IntelligenceType.LOGICAL_MATHEMATICAL.code else "",
+        teacherAdaptationNote = if (isFatigued) {
+          "Apoyarse en esquemas visuales y música rítmica para reforzar equivalencias."
+        } else {
+          ""
+        },
       )
 
       if (!isUncalibrated) {
@@ -170,5 +193,60 @@ object DemoSeeder {
         isRevoked = false,
       ),
     )
+
+    dao.upsertProject(defaultDemoProject().toEntity())
+  }
+
+  fun defaultDemoProject(): TransversalProject = TransversalProjectEngine.generateBlueprint(
+    classroomId = DEMO_CLASS_ID,
+    course = GradeCourse.EP_5,
+    axis = TransversalAxis.SUSTAINABILITY,
+    requestedSubjects = listOf(
+      CurriculumSubject.KNOWLEDGE_ENV,
+      CurriculumSubject.MATH,
+      CurriculumSubject.EUSKARA,
+    ),
+    lang = AppLang.ES,
+    nowMs = System.currentTimeMillis() - 3L * 86_400_000L,
+  ).copy(id = "proj_demo_ep5_eco")
+
+  private fun TransversalProject.toEntity(): TransversalProjectEntity = TransversalProjectEntity(
+    id = id,
+    classroomId = classroomId,
+    title = title,
+    courseCode = course.code,
+    axisCode = axis.code,
+    subjectsCsv = subjects.joinToString(",") { it.code },
+    competencesCsv = keyCompetences.joinToString(",") { it.code },
+    stageObjectivesText = stageObjectives.joinToString("\n"),
+    specificCompetenciesText = specificCompetencies.joinToString("\n"),
+    evaluationCriteriaText = evaluationCriteria.joinToString("\n"),
+    saberesBasicosText = saberesBasicos.joinToString("\n"),
+    drivingQuestion = drivingQuestion,
+    finalProduct = finalProduct,
+    sessionsCount = sessionsCount,
+    phaseInitial = phaseInitial,
+    phaseDevelopment = phaseDevelopment,
+    phaseFinal = phaseFinal,
+    duaMeasures = duaMeasures,
+    miRolesText = miTeamRoles.entries.joinToString("\n") { "${it.key.code}::${it.value}" },
+    evaluationInstruments = evaluationInstruments,
+    createdAt = createdAt,
+  )
+
+  fun seededProfileForStudent(studentNumber: Int): IntelligenceProfile {
+    val all = IntelligenceType.entries
+    val primary = all[(studentNumber - 1) % all.size]
+    val secondary = all[(studentNumber + 2) % all.size]
+    val growth = all[(studentNumber + 5) % all.size]
+    val map = all.associateWith { type ->
+      when (type) {
+        primary -> 86 + (studentNumber % 9)
+        secondary -> 76 + (studentNumber % 7)
+        growth -> 40 + (studentNumber % 8)
+        else -> 54 + ((studentNumber * 7 + type.ordinal * 11) % 20)
+      }
+    }
+    return IntelligenceProfile(map)
   }
 }

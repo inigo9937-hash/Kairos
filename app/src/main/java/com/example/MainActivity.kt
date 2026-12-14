@@ -79,6 +79,13 @@ fun KairosApp(viewModel: KairosViewModel) {
   val duaWorksheet by viewModel.activeDuaWorksheet.collectAsStateWithLifecycle()
   val duaLevel by viewModel.duaLevel.collectAsStateWithLifecycle()
   val duaSkill by viewModel.duaSkill.collectAsStateWithLifecycle()
+  val duaIntelligence by viewModel.duaIntelligence.collectAsStateWithLifecycle()
+  val teamSize by viewModel.teamSize.collectAsStateWithLifecycle()
+  val teamFocusSkill by viewModel.teamFocusSkill.collectAsStateWithLifecycle()
+  val projectCourse by viewModel.projectCourse.collectAsStateWithLifecycle()
+  val projectAxis by viewModel.projectAxis.collectAsStateWithLifecycle()
+  val projectSubjects by viewModel.projectSubjects.collectAsStateWithLifecycle()
+  val projectDraft by viewModel.activeProjectDraft.collectAsStateWithLifecycle()
   val studentDetail by viewModel.selectedStudentDetail.collectAsStateWithLifecycle()
   val studentMastery by viewModel.selectedStudentMastery.collectAsStateWithLifecycle()
   val studentEvents by viewModel.selectedStudentEvents.collectAsStateWithLifecycle()
@@ -192,8 +199,8 @@ fun KairosApp(viewModel: KairosViewModel) {
           StudentOnboardingScreen(
             lang = lang,
             initialAvatar = studyState.student?.avatar ?: "🦊",
-            onStartCalibration = { avatar, interests, format ->
-              viewModel.startCalibrationFlow(avatar, interests, format)
+            onStartCalibration = { avatar, interests, format, miResponses ->
+              viewModel.startCalibrationFlow(avatar, interests, format, miResponses)
               navController.navigate(KairosRoutes.STUDENT_STUDY) {
                 popUpTo(KairosRoutes.STUDENT_ONBOARDING) { inclusive = true }
               }
@@ -253,8 +260,16 @@ fun KairosApp(viewModel: KairosViewModel) {
             worksheet = duaWorksheet,
             duaLevel = duaLevel,
             duaSkill = duaSkill,
+            duaIntelligence = duaIntelligence,
+            teamSize = teamSize,
+            teamFocusSkill = teamFocusSkill,
+            projectCourse = projectCourse,
+            projectAxis = projectAxis,
+            projectSubjects = projectSubjects,
+            projectDraft = projectDraft,
             onSelectClassroom = viewModel::selectClassroom,
             onCreateClassroom = viewModel::createClassroom,
+            onUpdateClassroomCourse = viewModel::updateActiveClassroomCourse,
             onAddStudent = viewModel::addStudentToActiveClassroom,
             onOpenStudentDetail = { studentId ->
               viewModel.openStudentDetail(studentId)
@@ -262,6 +277,16 @@ fun KairosApp(viewModel: KairosViewModel) {
             },
             onSelectDuaLevel = viewModel::setDuaLevel,
             onSelectDuaSkill = viewModel::setDuaSkill,
+            onSelectDuaIntelligence = viewModel::setDuaIntelligence,
+            onSelectTeamSize = viewModel::setTeamSize,
+            onSelectTeamFocusSkill = viewModel::setTeamFocusSkill,
+            onSelectProjectCourse = viewModel::selectProjectCourse,
+            onSelectProjectAxis = viewModel::selectProjectAxis,
+            onToggleProjectSubject = viewModel::toggleProjectSubject,
+            onRegenerateProjectDraft = viewModel::regenerateProjectDraft,
+            onSaveProject = viewModel::saveTransversalProject,
+            onLoadProject = viewModel::loadProjectIntoStudio,
+            onDeleteProject = viewModel::deleteTransversalProject,
             onExportCsv = viewModel::exportClassroomCsv,
             onExportJson = viewModel::exportClassroomJson,
           )
@@ -277,6 +302,7 @@ fun KairosApp(viewModel: KairosViewModel) {
             onGenerateFamilyLink = viewModel::generateFamilyLink,
             onRevokeFamilyLink = viewModel::revokeFamilyLink,
             onEraseRgpd = viewModel::eraseStudentRgpd,
+            onSaveIntelligenceAdaptation = viewModel::saveTeacherIntelligenceAdaptation,
           )
         }
 

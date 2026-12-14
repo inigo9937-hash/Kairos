@@ -43,20 +43,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import com.example.data.local.FamilyLinkEntity
 import com.example.data.local.LearningEventEntity
 import com.example.data.local.MasteryEntity
 import com.example.data.local.StudentEntity
 import com.example.domain.engine.BktEngine
 import com.example.domain.i18n.KairosStrings
+import com.example.domain.i18n.MultipleIntelligencesStrings
 import com.example.domain.model.AppLang
+import com.example.domain.model.IntelligenceProfile
+import com.example.domain.model.IntelligenceType
 import com.example.domain.model.MoodState
 import com.example.domain.model.SkillId
 import com.example.ui.components.ExportHelper
+import com.example.ui.components.MultipleIntelligencesProfileCard
 import com.example.ui.theme.MasteryHigh
 import com.example.ui.theme.MasteryLow
 import com.example.ui.theme.MasteryMid
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TeacherStudentDetailScreen(
   lang: AppLang,
@@ -67,15 +76,33 @@ fun TeacherStudentDetailScreen(
   onGenerateFamilyLink: (String) -> Unit,
   onRevokeFamilyLink: (FamilyLinkEntity) -> Unit,
   onEraseRgpd: (String) -> Unit,
+  onSaveIntelligenceAdaptation: (
+    studentId: String,
+    anchor: IntelligenceType?,
+    target: IntelligenceType?,
+    note: String,
+  ) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val s = KairosStrings.ui(lang)
+  val mi = MultipleIntelligencesStrings.ui(lang)
   val context = LocalContext.current
   var showEraseDialog by remember { mutableStateOf(false) }
 
   if (student == null) return
   val masteryMap = mastery.associateBy { SkillId.fromCode(it.skillCode) }
   val mood = MoodState.fromCode(student.mood)
+  val miProfile = IntelligenceProfile.fromCsv(student.miScoresCsv)
+  var selectedAnchor by remember(student.id, student.teacherAnchorIntelligence) {
+    mutableStateOf(IntelligenceType.fromCode(student.teacherAnchorIntelligence))
+  }
+  var selectedTarget by remember(student.id, student.teacherTargetIntelligence) {
+    mutableStateOf(IntelligenceType.fromCode(student.teacherTargetIntelligence))
+  }
+  var adaptationNote by remember(student.id, student.teacherAdaptationNote) {
+    mutableStateOf(student.teacherAdaptationNote)
+  }
+  var adaptationSaved by remember(student.id) { mutableStateOf(false) }
 
   Box(
     modifier = modifier.fillMaxSize(),
@@ -164,6 +191,108 @@ fun TeacherStudentDetailScreen(
                   .clip(RoundedCornerShape(6.dp)),
               )
             }
+          }
+        }
+      }
+
+      // Visual Multiple Intelligences Profile
+      MultipleIntelligencesProfileCard(
+        profile = miProfile,
+        lang = lang,
+        compact = false,
+        highlightAnchor = selectedAnchor,
+        highlightTarget = selectedTarget,
+      )
+
+      // Teacher Activity Adaptation via Multiple Intelligences
+      Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(18.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Text(
+            text = mi.miTeacherAdaptTitle,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          Text(
+            text = mi.miTeacherAdaptDesc,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+
+          Text(text = mi.miTeacherAnchorLabel, style = MaterialTheme.typography.labelLarge)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            FilterChip(
+              selected = selectedAnchor == null,
+              onClick = { selectedAnchor = null; adaptationSaved = false },
+              label = { Text(mi.miTeacherAutoOption) },
+              modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+            )
+            IntelligenceType.entries.forEach { type ->
+              FilterChip(
+                selected = selectedAnchor == type,
+                onClick = { selectedAnchor = type; adaptationSaved = false },
+                label = { Text("${type.emoji} ${MultipleIntelligencesStrings.intelligenceName(type, lang)}") },
+                modifier = Modifier
+                  .defaultMinSize(minHeight = 44.dp)
+                  .testTag("teacher_anchor_${type.code}"),
+              )
+            }
+          }
+
+          Text(text = mi.miTeacherTargetLabel, style = MaterialTheme.typography.labelLarge)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            FilterChip(
+              selected = selectedTarget == null,
+              onClick = { selectedTarget = null; adaptationSaved = false },
+              label = { Text(mi.miTeacherAutoOption) },
+              modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+            )
+            IntelligenceType.entries.forEach { type ->
+              FilterChip(
+                selected = selectedTarget == type,
+                onClick = { selectedTarget = type; adaptationSaved = false },
+                label = { Text("${type.emoji} ${MultipleIntelligencesStrings.intelligenceName(type, lang)}") },
+                modifier = Modifier
+                  .defaultMinSize(minHeight = 44.dp)
+                  .testTag("teacher_target_${type.code}"),
+              )
+            }
+          }
+
+          OutlinedTextField(
+            value = adaptationNote,
+            onValueChange = { adaptationNote = it; adaptationSaved = false },
+            label = { Text(mi.miTeacherNoteLabel) },
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("teacher_adaptation_note_input"),
+          )
+
+          Button(
+            onClick = {
+              onSaveIntelligenceAdaptation(student.id, selectedAnchor, selectedTarget, adaptationNote)
+              adaptationSaved = true
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .defaultMinSize(minHeight = 48.dp)
+              .testTag("teacher_save_adaptation_button"),
+          ) {
+            Text(if (adaptationSaved) "✓ ${mi.miTeacherAdaptSaved}" else mi.miTeacherSaveAdapt)
           }
         }
       }

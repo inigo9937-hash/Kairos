@@ -41,8 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.DemoSeeder
 import com.example.domain.i18n.KairosStrings
+import com.example.domain.i18n.MultipleIntelligencesStrings
 import com.example.domain.model.AppLang
 import com.example.domain.model.FamilySummary
+import com.example.ui.components.MultipleIntelligencesProfileCard
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -55,6 +57,7 @@ fun FamilyScreen(
   modifier: Modifier = Modifier,
 ) {
   val s = KairosStrings.ui(lang)
+  val mi = MultipleIntelligencesStrings.ui(lang)
   var token by remember { mutableStateOf(DemoSeeder.DEMO_FAMILY_TOKEN) }
 
   Box(
@@ -202,6 +205,56 @@ fun FamilyScreen(
             }
           }
         }
+
+        Card(
+          shape = MaterialTheme.shapes.large,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = mi.miFamilyStrengthsTitle,
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+              text = mi.miFamilyStrengthsSubtitle,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (summary.teacherAdaptationNote.isNotBlank()) {
+              Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                  Text(
+                    text = mi.miFamilyTeacherNoteLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  )
+                  Text(
+                    text = summary.teacherAdaptationNote,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        MultipleIntelligencesProfileCard(
+          profile = summary.intelligenceProfile,
+          lang = lang,
+          compact = true,
+        )
 
         Card(
           shape = MaterialTheme.shapes.large,

@@ -145,7 +145,7 @@ object KairosStrings {
   fun ui(lang: AppLang): UiStrings = when (lang) {
     AppLang.ES -> UiStrings(
       appTitle = "KAIROS EDU",
-      subtitleHero = "Tutor adaptativo e inclusivo de fracciones · 5.º Primaria",
+      subtitleHero = "Tutor adaptativo basado en Inteligencias Múltiples · Fracciones 5.º Primaria",
       roleStudent = "Soy Alumno/a",
       roleStudentDesc = "Entra con tu código de clase y tu PIN de 3 pictogramas",
       roleTeacher = "Soy Docente",
@@ -268,7 +268,7 @@ object KairosStrings {
 
     AppLang.EU -> UiStrings(
       appTitle = "KAIROS EDU",
-      subtitleHero = "Zatikien ikaskuntza egokitzaile eta inklusiboa · LH 5",
+      subtitleHero = "Adimen Anitzetan oinarritutako zatikien tutorea · LH 5",
       roleStudent = "Ikaslea naiz",
       roleStudentDesc = "Sartu gelako kodearekin eta 3 piktogramako PINarekin",
       roleTeacher = "Irakaslea naiz",
@@ -391,7 +391,7 @@ object KairosStrings {
 
     AppLang.EN -> UiStrings(
       appTitle = "KAIROS EDU",
-      subtitleHero = "Adaptive & inclusive fractions tutor · Grade 5",
+      subtitleHero = "Adaptive tutor powered by Multiple Intelligences · Grade 5 Fractions",
       roleStudent = "I am a Student",
       roleStudentDesc = "Enter with your class code and 3-pictogram PIN",
       roleTeacher = "I am a Teacher",
@@ -681,4 +681,7 @@ object KairosStrings {
       AppLang.EN -> "${monthsEn[monthIdx]} $day, $year"
     }
   }
+
+  fun intelligenceName(type: com.example.domain.model.IntelligenceType, lang: AppLang): String =
+    MultipleIntelligencesStrings.intelligenceName(type, lang)
 }

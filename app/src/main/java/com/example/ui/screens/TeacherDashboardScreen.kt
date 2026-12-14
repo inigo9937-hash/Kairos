@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Share
@@ -64,17 +65,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.MasteryEntity
 import com.example.data.local.StudentEntity
 import com.example.domain.engine.BktEngine
+import com.example.domain.i18n.CurriculumStrings
 import com.example.domain.i18n.ExerciseContentStrings
 import com.example.domain.i18n.KairosStrings
+import com.example.domain.i18n.MultipleIntelligencesStrings
 import com.example.domain.model.AlertSeverity
 import com.example.domain.model.AppLang
+import com.example.domain.model.CurriculumSubject
 import com.example.domain.model.DuaLevel
 import com.example.domain.model.DuaWorksheet
+import com.example.domain.model.GradeCourse
+import com.example.domain.model.IntelligenceProfile
+import com.example.domain.model.IntelligenceType
 import com.example.domain.model.SkillId
+import com.example.domain.model.TransversalAxis
+import com.example.domain.model.TransversalProject
 import com.example.ui.components.ExportHelper
 import com.example.ui.components.FractionVisualCard
 import com.example.ui.theme.MasteryHigh
@@ -93,6 +103,7 @@ private enum class TeacherTab {
   ALERTS,
   GROUPS,
   WORKSHEETS,
+  PROJECTS,
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -103,12 +114,30 @@ fun TeacherDashboardScreen(
   worksheet: DuaWorksheet,
   duaLevel: DuaLevel,
   duaSkill: SkillId,
+  duaIntelligence: IntelligenceType?,
+  teamSize: Int,
+  teamFocusSkill: SkillId,
+  projectCourse: GradeCourse,
+  projectAxis: TransversalAxis,
+  projectSubjects: List<CurriculumSubject>,
+  projectDraft: TransversalProject,
   onSelectClassroom: (String) -> Unit,
-  onCreateClassroom: (String) -> Unit,
+  onCreateClassroom: (String, GradeCourse) -> Unit,
+  onUpdateClassroomCourse: (GradeCourse) -> Unit,
   onAddStudent: () -> Unit,
   onOpenStudentDetail: (String) -> Unit,
   onSelectDuaLevel: (DuaLevel) -> Unit,
   onSelectDuaSkill: (SkillId) -> Unit,
+  onSelectDuaIntelligence: (IntelligenceType?) -> Unit,
+  onSelectTeamSize: (Int) -> Unit,
+  onSelectTeamFocusSkill: (SkillId) -> Unit,
+  onSelectProjectCourse: (GradeCourse) -> Unit,
+  onSelectProjectAxis: (TransversalAxis) -> Unit,
+  onToggleProjectSubject: (CurriculumSubject) -> Unit,
+  onRegenerateProjectDraft: () -> Unit,
+  onSaveProject: (TransversalProject) -> Unit,
+  onLoadProject: (TransversalProject) -> Unit,
+  onDeleteProject: (String) -> Unit,
   onExportCsv: suspend () -> String,
   onExportJson: suspend () -> String,
   modifier: Modifier = Modifier,
@@ -130,7 +159,7 @@ fun TeacherDashboardScreen(
               selected = currentTab == tab,
               onClick = { currentTab = tab },
               icon = { Icon(tabIcon(tab), contentDescription = null) },
-              label = { Text(tabLabel(tab, lang)) },
+              label = { Text(tabLabel(tab, lang), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
           }
         }
@@ -151,10 +180,11 @@ fun TeacherDashboardScreen(
               verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               state.classrooms.forEach { cls ->
+                val clsCourse = GradeCourse.fromCode(cls.gradeCourse)
                 FilterChip(
                   selected = cls.id == state.activeClassroom?.id,
                   onClick = { onSelectClassroom(cls.id) },
-                  label = { Text("${cls.code} · ${cls.name}") },
+                  label = { Text("${cls.code} · ${cls.name} (${CurriculumStrings.courseShortName(clsCourse, lang)})") },
                   modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                 )
               }
@@ -241,14 +271,40 @@ fun TeacherDashboardScreen(
                 currentTab = TeacherTab.WORKSHEETS
               },
             )
-            TeacherTab.GROUPS -> GroupsTab(lang = lang, state = state)
+            TeacherTab.GROUPS -> GroupsTab(
+              lang = lang,
+              state = state,
+              teamSize = teamSize,
+              teamFocusSkill = teamFocusSkill,
+              onSelectTeamSize = onSelectTeamSize,
+              onSelectTeamFocusSkill = onSelectTeamFocusSkill,
+              onOpenStudentDetail = onOpenStudentDetail,
+            )
             TeacherTab.WORKSHEETS -> WorksheetsTab(
               lang = lang,
               worksheet = worksheet,
               duaLevel = duaLevel,
               duaSkill = duaSkill,
+              duaIntelligence = duaIntelligence,
               onSelectLevel = onSelectDuaLevel,
               onSelectSkill = onSelectDuaSkill,
+              onSelectIntelligence = onSelectDuaIntelligence,
+            )
+            TeacherTab.PROJECTS -> TeacherProjectsTab(
+              lang = lang,
+              state = state,
+              selectedCourse = projectCourse,
+              selectedAxis = projectAxis,
+              selectedSubjects = projectSubjects,
+              draftProject = projectDraft,
+              onSelectCourse = onSelectProjectCourse,
+              onApplyCourseToClassroom = onUpdateClassroomCourse,
+              onSelectAxis = onSelectProjectAxis,
+              onToggleSubject = onToggleProjectSubject,
+              onRegenerateBlueprint = onRegenerateProjectDraft,
+              onSaveProject = onSaveProject,
+              onLoadProject = onLoadProject,
+              onDeleteProject = onDeleteProject,
             )
           }
         }
@@ -260,7 +316,13 @@ fun TeacherDashboardScreen(
                 selected = currentTab == tab,
                 onClick = { currentTab = tab },
                 icon = { Icon(tabIcon(tab), contentDescription = null) },
-                label = { Text(tabLabel(tab, lang)) },
+                label = {
+                  Text(
+                    text = tabLabel(tab, lang),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                },
                 modifier = Modifier.testTag("teacher_tab_${tab.name.lowercase()}"),
               )
             }
@@ -272,23 +334,45 @@ fun TeacherDashboardScreen(
 
   if (showNewClassDialog) {
     var newName by remember { mutableStateOf("") }
+    var selectedNewCourse by remember { mutableStateOf(projectCourse) }
+    val cs = CurriculumStrings.ui(lang)
     AlertDialog(
       onDismissRequest = { showNewClassDialog = false },
       title = { Text(s.newClassroom) },
       text = {
-        OutlinedTextField(
-          value = newName,
-          onValueChange = { newName = it },
-          label = { Text(s.classroomNameLabel) },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          OutlinedTextField(
+            value = newName,
+            onValueChange = { newName = it },
+            label = { Text(s.classroomNameLabel) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          Text(
+            text = cs.classroomCourseLabel,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            GradeCourse.entries.forEach { course ->
+              FilterChip(
+                selected = selectedNewCourse == course,
+                onClick = { selectedNewCourse = course },
+                label = { Text(CurriculumStrings.courseShortName(course, lang)) },
+                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+              )
+            }
+          }
+        }
       },
       confirmButton = {
         Button(
           onClick = {
             if (newName.isNotBlank()) {
-              onCreateClassroom(newName)
+              onCreateClassroom(newName, selectedNewCourse)
               showNewClassDialog = false
             }
           },
@@ -422,8 +506,14 @@ private fun HeatmapStudentRow(
         .padding(horizontal = 10.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      val dominantEmoji = if (student.isCalibrated && student.miScoresCsv.isNotBlank()) {
+        IntelligenceProfile.fromCsv(student.miScoresCsv).dominant.emoji
+      } else {
+        ""
+      }
       Text(
-        text = "${student.avatar} ${student.studentCode}",
+        text = if (dominantEmoji.isNotEmpty()) "${student.avatar} ${student.studentCode} $dominantEmoji"
+        else "${student.avatar} ${student.studentCode}",
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.weight(1.2f),
@@ -531,39 +621,201 @@ private fun AlertsTab(
 private fun GroupsTab(
   lang: AppLang,
   state: TeacherClassroomState,
+  teamSize: Int,
+  teamFocusSkill: SkillId,
+  onSelectTeamSize: (Int) -> Unit,
+  onSelectTeamFocusSkill: (SkillId) -> Unit,
+  onOpenStudentDetail: (String) -> Unit,
 ) {
+  val mi = MultipleIntelligencesStrings.ui(lang)
+  val context = LocalContext.current
+  var showComplementaryMode by remember { mutableStateOf(true) }
+
   LazyColumn(
     modifier = Modifier
       .fillMaxSize()
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    items(state.groups) { group ->
-      Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-      ) {
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(18.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+    item {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Text(
-            text = "${KairosStrings.duaLevelName(group.level, lang)} · ${KairosStrings.skillName(group.focusSkill, lang)}",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.primary,
+          FilterChip(
+            selected = showComplementaryMode,
+            onClick = { showComplementaryMode = true },
+            label = { Text(mi.miGroupsModeComplementary) },
+            modifier = Modifier
+              .defaultMinSize(minHeight = 48.dp)
+              .testTag("groups_mode_mi"),
           )
-          Text(
-            text = group.activityPrompt,
-            style = MaterialTheme.typography.bodyLarge,
+          FilterChip(
+            selected = !showComplementaryMode,
+            onClick = { showComplementaryMode = false },
+            label = { Text(mi.miGroupsModeDua) },
+            modifier = Modifier
+              .defaultMinSize(minHeight = 48.dp)
+              .testTag("groups_mode_dua"),
           )
+        }
+
+        if (showComplementaryMode) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(text = mi.miTeamSizeLabel, style = MaterialTheme.typography.labelLarge)
+              listOf(3, 4).forEach { sz ->
+                FilterChip(
+                  selected = teamSize == sz,
+                  onClick = { onSelectTeamSize(sz) },
+                  label = { Text("$sz") },
+                  modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                )
+              }
+            }
+            OutlinedButton(
+              onClick = {
+                val code = state.activeClassroom?.code ?: "DEMO5B"
+                val html = ExportHelper.complementaryGroupsToHtml(code, state.complementaryGroups, lang)
+                ExportHelper.printHtmlDocument(context, "KAIROS_TEAMS_$code", html)
+              },
+              modifier = Modifier
+                .defaultMinSize(minHeight = 44.dp)
+                .testTag("print_complementary_teams_button"),
+            ) {
+              Icon(Icons.Rounded.Print, contentDescription = null)
+              Spacer(Modifier.width(6.dp))
+              Text(mi.miPrintTeamsButton)
+            }
+          }
+
+          Text(text = mi.miTeamFocusSkillLabel, style = MaterialTheme.typography.labelLarge)
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            group.studentCodes.forEach { code ->
-              AssistChip(onClick = {}, label = { Text(code) })
+            SkillId.entries.forEach { sk ->
+              FilterChip(
+                selected = teamFocusSkill == sk,
+                onClick = { onSelectTeamFocusSkill(sk) },
+                label = { Text("${sk.code} · ${KairosStrings.skillName(sk, lang)}") },
+                modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    if (showComplementaryMode) {
+      items(state.complementaryGroups, key = { it.groupNumber }) { team ->
+        Card(
+          shape = MaterialTheme.shapes.large,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = mi.miTeamTitle.format(team.groupNumber),
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = MasteryHighBg,
+            ) {
+              Text(
+                text = mi.miComplementaryBadge.format(team.coveredIntelligences.size),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MasteryHigh,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              )
+            }
+            Text(
+              text = team.feedbackPrompt,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              team.members.forEach { m ->
+                val intelName = MultipleIntelligencesStrings.intelligenceName(m.dominantIntelligence, lang)
+                val roleTitle = MultipleIntelligencesStrings.cooperativeRoleTitle(m.dominantIntelligence, lang)
+                Surface(
+                  shape = MaterialTheme.shapes.small,
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable { onOpenStudentDetail(m.studentId) }
+                    .defaultMinSize(minHeight = 48.dp),
+                ) {
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = "${m.avatar} ${m.studentCode} · ${m.dominantIntelligence.emoji} $intelName",
+                      style = MaterialTheme.typography.bodyMedium,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                      text = roleTitle,
+                      style = MaterialTheme.typography.labelMedium,
+                      color = MaterialTheme.colorScheme.primary,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } else {
+      items(state.groups) { group ->
+        Card(
+          shape = MaterialTheme.shapes.large,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "${KairosStrings.duaLevelName(group.level, lang)} · ${KairosStrings.skillName(group.focusSkill, lang)}",
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+              text = group.activityPrompt,
+              style = MaterialTheme.typography.bodyLarge,
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              group.studentCodes.forEach { code ->
+                AssistChip(onClick = {}, label = { Text(code) })
+              }
             }
           }
         }
@@ -579,10 +831,13 @@ private fun WorksheetsTab(
   worksheet: DuaWorksheet,
   duaLevel: DuaLevel,
   duaSkill: SkillId,
+  duaIntelligence: IntelligenceType?,
   onSelectLevel: (DuaLevel) -> Unit,
   onSelectSkill: (SkillId) -> Unit,
+  onSelectIntelligence: (IntelligenceType?) -> Unit,
 ) {
   val s = KairosStrings.ui(lang)
+  val mi = MultipleIntelligencesStrings.ui(lang)
   val context = LocalContext.current
 
   Column(
@@ -612,6 +867,29 @@ private fun WorksheetsTab(
           onClick = { onSelectSkill(sk) },
           label = { Text("${sk.code} · ${KairosStrings.skillName(sk, lang)}") },
           modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        )
+      }
+    }
+
+    Text(text = mi.miWorksheetFilterLabel, style = MaterialTheme.typography.titleMedium)
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      FilterChip(
+        selected = duaIntelligence == null,
+        onClick = { onSelectIntelligence(null) },
+        label = { Text(mi.miTeacherAutoOption) },
+        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+      )
+      IntelligenceType.entries.forEach { type ->
+        FilterChip(
+          selected = duaIntelligence == type,
+          onClick = { onSelectIntelligence(type) },
+          label = { Text("${type.emoji} ${MultipleIntelligencesStrings.intelligenceName(type, lang)}") },
+          modifier = Modifier
+            .defaultMinSize(minHeight = 44.dp)
+            .testTag("worksheet_mi_${type.code}"),
         )
       }
     }
@@ -717,14 +995,24 @@ private fun tabIcon(tab: TeacherTab) = when (tab) {
   TeacherTab.ALERTS -> Icons.Rounded.NotificationsActive
   TeacherTab.GROUPS -> Icons.Rounded.Groups
   TeacherTab.WORKSHEETS -> Icons.Rounded.Description
+  TeacherTab.PROJECTS -> Icons.Rounded.Hub
 }
 
 private fun tabLabel(tab: TeacherTab, lang: AppLang): String {
   val s = KairosStrings.ui(lang)
   return when (tab) {
-    TeacherTab.HEATMAP -> s.tabHeatmap
+    TeacherTab.HEATMAP -> when (lang) {
+      AppLang.ES -> "Mapa"
+      AppLang.EU -> "Mapa"
+      AppLang.EN -> "Heatmap"
+    }
     TeacherTab.ALERTS -> s.tabAlerts
     TeacherTab.GROUPS -> s.tabGroups
-    TeacherTab.WORKSHEETS -> s.tabWorksheets
+    TeacherTab.WORKSHEETS -> when (lang) {
+      AppLang.ES -> "Fichas"
+      AppLang.EU -> "Fitxak"
+      AppLang.EN -> "Sheets"
+    }
+    TeacherTab.PROJECTS -> CurriculumStrings.ui(lang).tabProjects
   }
 }

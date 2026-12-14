@@ -31,6 +31,9 @@ interface KairosDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertClassroom(classroom: ClassroomEntity)
 
+  @Update
+  suspend fun updateClassroom(classroom: ClassroomEntity)
+
   @Query("SELECT * FROM students WHERE classroomId = :classroomId ORDER BY studentCode ASC")
   fun observeStudentsInClassroom(classroomId: String): Flow<List<StudentEntity>>
 
@@ -90,6 +93,18 @@ interface KairosDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertFamilyLink(link: FamilyLinkEntity)
+
+  @Query("SELECT * FROM transversal_projects WHERE classroomId = :classroomId ORDER BY createdAt DESC")
+  fun observeClassroomProjects(classroomId: String): Flow<List<TransversalProjectEntity>>
+
+  @Query("SELECT COUNT(*) FROM transversal_projects WHERE classroomId = :classroomId")
+  suspend fun countClassroomProjects(classroomId: String): Int
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertProject(project: TransversalProjectEntity)
+
+  @Query("DELETE FROM transversal_projects WHERE id = :projectId")
+  suspend fun deleteProject(projectId: String)
 
   // RGPD Art. 17: Right to erasure for a student's personal learning trace
   @Query("DELETE FROM mastery WHERE studentId = :studentId")

@@ -3,6 +3,8 @@ package com.example.domain.engine
 import com.example.domain.model.AdaptationReason
 import com.example.domain.model.AdaptiveDecision
 import com.example.domain.model.BadgeId
+import com.example.domain.model.IntelligenceProfile
+import com.example.domain.model.IntelligenceType
 import com.example.domain.model.MoodState
 import com.example.domain.model.PresentationFormat
 import com.example.domain.model.SkillId
@@ -18,14 +20,24 @@ object AdaptiveEngine {
     lastSkill: SkillId?,
     mood: MoodState,
     nowMs: Long,
+    intelligenceProfile: IntelligenceProfile = IntelligenceProfile.defaultBaseline(),
+    teacherAnchorIntelligence: IntelligenceType? = null,
+    teacherTargetIntelligence: IntelligenceType? = null,
   ): AdaptiveDecision {
     if (recentFatigueSignal || mood == MoodState.TIRED) {
       val fallbackSkill = lastSkill ?: SkillId.F1_CONCEPT
+      val bridge = MultipleIntelligencesEngine.recommendBridge(
+        profile = intelligenceProfile,
+        targetSkill = fallbackSkill,
+        teacherAnchorOverride = teacherAnchorIntelligence,
+        teacherTargetOverride = teacherTargetIntelligence,
+      )
       return AdaptiveDecision(
         targetSkill = fallbackSkill,
         format = PresentationFormat.EASY_READ,
         reason = AdaptationReason.FATIGUE_ACTIVE_BREAK,
         recommendBreak = true,
+        bridgeStrategy = bridge,
       )
     }
 
@@ -33,11 +45,18 @@ object AdaptiveEngine {
 
     // Automatic scaffolding to prerequisite when consecutive errors >= 2
     if (consecutiveErrors >= 2 && lastSkill?.prerequisite != null) {
+      val bridge = MultipleIntelligencesEngine.recommendBridge(
+        profile = intelligenceProfile,
+        targetSkill = lastSkill.prerequisite,
+        teacherAnchorOverride = teacherAnchorIntelligence,
+        teacherTargetOverride = teacherTargetIntelligence,
+      )
       return AdaptiveDecision(
         targetSkill = lastSkill.prerequisite,
         format = PresentationFormat.VISUAL,
         reason = AdaptationReason.SCAFFOLDING_PREREQUISITE,
         recommendBreak = false,
+        bridgeStrategy = bridge,
       )
     }
 
@@ -47,10 +66,18 @@ object AdaptiveEngine {
       .minByOrNull { it.nextReviewAt }
 
     if (dueReview != null && lastSkill != dueReview.skillId) {
+      val bridge = MultipleIntelligencesEngine.recommendBridge(
+        profile = intelligenceProfile,
+        targetSkill = dueReview.skillId,
+        teacherAnchorOverride = teacherAnchorIntelligence,
+        teacherTargetOverride = teacherTargetIntelligence,
+      )
+      val effectiveFormat = teacherAnchorIntelligence?.suggestedFormat ?: preferredFormat
       return AdaptiveDecision(
         targetSkill = dueReview.skillId,
-        format = preferredFormat,
+        format = effectiveFormat,
         reason = AdaptationReason.SPACED_REVIEW,
+        bridgeStrategy = bridge,
       )
     }
 
@@ -65,20 +92,35 @@ object AdaptiveEngine {
     }
 
     if (frontier != null) {
-      val effectiveFormat = if (mood == MoodState.FRUSTRATED) PresentationFormat.EASY_READ else preferredFormat
+      val bridge = MultipleIntelligencesEngine.recommendBridge(
+        profile = intelligenceProfile,
+        targetSkill = frontier,
+        teacherAnchorOverride = teacherAnchorIntelligence,
+        teacherTargetOverride = teacherTargetIntelligence,
+      )
+      val baseFormat = teacherAnchorIntelligence?.suggestedFormat ?: preferredFormat
+      val effectiveFormat = if (mood == MoodState.FRUSTRATED) PresentationFormat.EASY_READ else baseFormat
       return AdaptiveDecision(
         targetSkill = frontier,
         format = effectiveFormat,
         reason = AdaptationReason.NEXT_FRONTIER,
+        bridgeStrategy = bridge,
       )
     }
 
     // Consolidation on lowest mastery skill
     val lowest = masteryList.minByOrNull { it.pMastery }?.skillId ?: SkillId.F5_PROBLEM_DIFF
+    val bridge = MultipleIntelligencesEngine.recommendBridge(
+      profile = intelligenceProfile,
+      targetSkill = lowest,
+      teacherAnchorOverride = teacherAnchorIntelligence,
+      teacherTargetOverride = teacherTargetIntelligence,
+    )
     return AdaptiveDecision(
       targetSkill = lowest,
-      format = preferredFormat,
+      format = teacherAnchorIntelligence?.suggestedFormat ?: preferredFormat,
       reason = AdaptationReason.CONSOLIDATION,
+      bridgeStrategy = bridge,
     )
   }
 

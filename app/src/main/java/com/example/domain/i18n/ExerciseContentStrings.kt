@@ -143,4 +143,20 @@ object ExerciseContentStrings {
       }
     }
   }
+
+  fun complementaryGroupPrompt(
+    covered: List<com.example.domain.model.IntelligenceType>,
+    skill: SkillId,
+    lang: AppLang,
+  ): String = MultipleIntelligencesStrings.complementaryGroupPrompt(covered, skill, lang)
+
+  fun intelligenceWorksheetNote(
+    type: com.example.domain.model.IntelligenceType,
+    lang: AppLang,
+  ): String = MultipleIntelligencesStrings.worksheetNote(type, lang)
+
+  fun intelligenceHomeIdea(
+    type: com.example.domain.model.IntelligenceType,
+    lang: AppLang,
+  ): String = MultipleIntelligencesStrings.homeIdea(type, lang)
 }

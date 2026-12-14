@@ -142,6 +142,92 @@ data class AnswerOption(
   val errorPattern: ErrorPattern = ErrorPattern.NONE,
 )
 
+enum class IntelligenceType(
+  val code: String,
+  val emoji: String,
+  val suggestedFormat: PresentationFormat,
+) {
+  LOGICAL_MATHEMATICAL("logical", "🧮", PresentationFormat.EASY_READ),
+  VISUAL_SPATIAL("visual", "🎨", PresentationFormat.VISUAL),
+  LINGUISTIC("linguistic", "📖", PresentationFormat.STORY),
+  BODILY_KINESTHETIC("kinesthetic", "🤸", PresentationFormat.VISUAL),
+  MUSICAL("musical", "🎵", PresentationFormat.STORY),
+  INTERPERSONAL("interpersonal", "🤝", PresentationFormat.STORY),
+  INTRAPERSONAL("intrapersonal", "🧭", PresentationFormat.EASY_READ),
+  NATURALIST("naturalist", "🌿", PresentationFormat.VISUAL);
+
+  companion object {
+    fun fromCode(code: String): IntelligenceType? =
+      entries.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) }
+  }
+}
+
+data class IntelligenceProfile(
+  val scores: Map<IntelligenceType, Int> = IntelligenceType.entries.associateWith { 50 },
+) {
+  fun scoreOf(type: IntelligenceType): Int = (scores[type] ?: 50).coerceIn(10, 100)
+
+  val dominant: IntelligenceType
+    get() = IntelligenceType.entries.maxByOrNull { scoreOf(it) } ?: IntelligenceType.VISUAL_SPATIAL
+
+  fun topStrengths(count: Int = 2): List<IntelligenceType> =
+    IntelligenceType.entries.sortedByDescending { scoreOf(it) }.take(count)
+
+  fun growthTargets(count: Int = 2): List<IntelligenceType> =
+    IntelligenceType.entries.sortedBy { scoreOf(it) }.take(count)
+
+  val bridgeFormat: PresentationFormat
+    get() = dominant.suggestedFormat
+
+  fun toCsv(): String = IntelligenceType.entries.joinToString(",") { "${it.code}:${scoreOf(it)}" }
+
+  companion object {
+    fun defaultBaseline(): IntelligenceProfile =
+      IntelligenceProfile(IntelligenceType.entries.associateWith { 50 })
+
+    fun fromCsv(csv: String): IntelligenceProfile {
+      if (csv.isBlank()) return defaultBaseline()
+      val parsed = mutableMapOf<IntelligenceType, Int>()
+      csv.split(",").forEach { entry ->
+        val parts = entry.split(":")
+        if (parts.size == 2) {
+          val type = IntelligenceType.fromCode(parts[0])
+          val value = parts[1].trim().toIntOrNull()
+          if (type != null && value != null) {
+            parsed[type] = value.coerceIn(10, 100)
+          }
+        }
+      }
+      if (parsed.isEmpty()) return defaultBaseline()
+      val filled = IntelligenceType.entries.associateWith { parsed[it] ?: 50 }
+      return IntelligenceProfile(filled)
+    }
+  }
+}
+
+data class BridgeStrategy(
+  val anchor: IntelligenceType,
+  val target: IntelligenceType,
+  val bridgeFormat: PresentationFormat,
+)
+
+data class ComplementaryMember(
+  val studentId: String,
+  val studentCode: String,
+  val avatar: String,
+  val dominantIntelligence: IntelligenceType,
+  val secondaryIntelligence: IntelligenceType,
+  val avgMastery: Double,
+)
+
+data class ComplementaryGroup(
+  val groupNumber: Int,
+  val members: List<ComplementaryMember>,
+  val coveredIntelligences: List<IntelligenceType>,
+  val focusSkill: SkillId,
+  val feedbackPrompt: String,
+)
+
 data class FractionExercise(
   val id: String,
   val skillId: SkillId,
@@ -156,6 +242,7 @@ data class FractionExercise(
   val hints: List<String>, // 3 gradual levels
   val isScaffolding: Boolean = false,
   val isSpacedReview: Boolean = false,
+  val bridgeStrategy: BridgeStrategy? = null,
 )
 
 enum class AdaptationReason {
@@ -172,6 +259,7 @@ data class AdaptiveDecision(
   val format: PresentationFormat,
   val reason: AdaptationReason,
   val recommendBreak: Boolean = false,
+  val bridgeStrategy: BridgeStrategy? = null,
 )
 
 data class StudentMasterySnapshot(
@@ -231,6 +319,7 @@ data class DuaWorksheet(
   val instructions: String,
   val items: List<DuaWorksheetItem>,
   val generatedAt: Long,
+  val targetIntelligence: IntelligenceType? = null,
 )
 
 data class FamilySummary(
@@ -246,4 +335,6 @@ data class FamilySummary(
   val homeIdeas: List<String>,
   val expiresAt: Long,
   val isRevoked: Boolean,
+  val intelligenceProfile: IntelligenceProfile = IntelligenceProfile.defaultBaseline(),
+  val teacherAdaptationNote: String = "",
 )

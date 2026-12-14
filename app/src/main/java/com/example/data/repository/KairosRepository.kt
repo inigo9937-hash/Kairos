@@ -9,20 +9,30 @@ import com.example.data.local.MasteryEntity
 import com.example.data.local.PasswordHasher
 import com.example.data.local.StudentEntity
 import com.example.data.local.TeacherEntity
+import com.example.data.local.TransversalProjectEntity
 import com.example.domain.engine.AdaptiveEngine
 import com.example.domain.engine.BktEngine
+import com.example.domain.engine.MultipleIntelligencesEngine
 import com.example.domain.i18n.ExerciseContentStrings
 import com.example.domain.model.AppLang
 import com.example.domain.model.BadgeId
+import com.example.domain.model.CurriculumSubject
 import com.example.domain.model.ErrorPattern
 import com.example.domain.model.FamilySummary
+import com.example.domain.model.GradeCourse
+import com.example.domain.model.IntelligenceProfile
+import com.example.domain.model.IntelligenceType
 import com.example.domain.model.InterestTopic
+import com.example.domain.model.KeyCompetence
 import com.example.domain.model.MoodState
 import com.example.domain.model.Pictogram
 import com.example.domain.model.PresentationFormat
 import com.example.domain.model.SkillId
 import com.example.domain.model.StudentMasterySnapshot
+import com.example.domain.model.TransversalAxis
+import com.example.domain.model.TransversalProject
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 import kotlin.random.Random
 
@@ -30,9 +40,26 @@ class KairosRepository(private val dao: KairosDao) {
 
   suspend fun ensureSeeded() {
     DemoSeeder.seedIfEmpty(dao)
+    // Backfill MI profiles for migrated v1 demo classrooms if needed
+    val demoStudents = dao.getStudentsInClassroom(DemoSeeder.DEMO_CLASS_ID)
+    demoStudents.forEach { st ->
+      if (st.isCalibrated && st.miScoresCsv.isBlank()) {
+        val num = st.studentCode.removePrefix("A-").toIntOrNull() ?: 2
+        val seeded = DemoSeeder.seededProfileForStudent(num)
+        dao.updateStudent(st.copy(miScoresCsv = seeded.toCsv()))
+      }
+    }
+    if (dao.findClassroomById(DemoSeeder.DEMO_CLASS_ID) != null &&
+      dao.countClassroomProjects(DemoSeeder.DEMO_CLASS_ID) == 0
+    ) {
+      saveTransversalProject(DemoSeeder.defaultDemoProject())
+    }
   }
 
   fun observeClassrooms(): Flow<List<ClassroomEntity>> = dao.observeClassrooms()
+
+  fun observeClassroomProjects(classroomId: String): Flow<List<TransversalProject>> =
+    dao.observeClassroomProjects(classroomId).map { list -> list.map { it.toDomain() } }
 
   fun observeStudents(classroomId: String): Flow<List<StudentEntity>> =
     dao.observeStudentsInClassroom(classroomId)
@@ -90,12 +117,36 @@ class KairosRepository(private val dao: KairosDao) {
     avatar: String,
     interests: List<InterestTopic>,
     preferredFormat: PresentationFormat,
+    miResponses: Map<IntelligenceType, Int> = emptyMap(),
   ): StudentEntity? {
     val student = dao.getStudentById(studentId) ?: return null
+    val profile = MultipleIntelligencesEngine.computeInitialProfile(
+      responses = miResponses,
+      interests = interests,
+      preferredFormat = preferredFormat,
+    )
     val updated = student.copy(
       avatar = avatar,
       interestsCsv = interests.joinToString(",") { it.code },
       preferredFormat = preferredFormat.code,
+      miScoresCsv = profile.toCsv(),
+      updatedAt = System.currentTimeMillis(),
+    )
+    dao.updateStudent(updated)
+    return updated
+  }
+
+  suspend fun updateTeacherIntelligenceAdaptation(
+    studentId: String,
+    anchorIntelligence: IntelligenceType?,
+    targetIntelligence: IntelligenceType?,
+    adaptationNote: String,
+  ): StudentEntity? {
+    val student = dao.getStudentById(studentId) ?: return null
+    val updated = student.copy(
+      teacherAnchorIntelligence = anchorIntelligence?.code.orEmpty(),
+      teacherTargetIntelligence = targetIntelligence?.code.orEmpty(),
+      teacherAdaptationNote = adaptationNote.trim(),
       updatedAt = System.currentTimeMillis(),
     )
     dao.updateStudent(updated)
@@ -224,12 +275,24 @@ class KairosRepository(private val dao: KairosDao) {
       masteredCount = masteredCount,
     )
 
+    val currentProfile = IntelligenceProfile.fromCsv(student.miScoresCsv)
+    val bridgeTarget = IntelligenceType.fromCode(student.teacherTargetIntelligence)
+    val nextProfile = MultipleIntelligencesEngine.evolveProfile(
+      current = currentProfile,
+      formatUsed = format,
+      isCorrect = isCorrect,
+      usedHints = hintsUsed,
+      completedBreak = false,
+      bridgeTarget = bridgeTarget,
+    )
+
     val updatedStudent = student.copy(
       effortPoints = student.effortPoints + points,
       badgesCsv = (existingBadges + newlyUnlocked).joinToString(",") { it.code },
       consecutiveErrors = nextErrors,
       fatigueFlag = fatigued,
       practiceMinutesWeek = student.practiceMinutesWeek + 1,
+      miScoresCsv = nextProfile.toCsv(),
       updatedAt = now,
     )
     dao.updateStudent(updatedStudent)
@@ -284,11 +347,20 @@ class KairosRepository(private val dao: KairosDao) {
     val now = System.currentTimeMillis()
     val existing = parseBadges(student.badgesCsv)
     val unlocked = if (BadgeId.WELLBEING_CHAMP !in existing) existing + BadgeId.WELLBEING_CHAMP else existing
+    val currentProfile = IntelligenceProfile.fromCsv(student.miScoresCsv)
+    val nextProfile = MultipleIntelligencesEngine.evolveProfile(
+      current = currentProfile,
+      formatUsed = PresentationFormat.fromCode(student.preferredFormat),
+      isCorrect = true,
+      usedHints = 0,
+      completedBreak = true,
+    )
     val updated = student.copy(
       fatigueFlag = false,
       mood = if (student.mood == MoodState.TIRED.code) MoodState.GOOD.code else student.mood,
       effortPoints = student.effortPoints + 12,
       badgesCsv = unlocked.joinToString(",") { it.code },
+      miScoresCsv = nextProfile.toCsv(),
       updatedAt = now,
     )
     dao.updateStudent(updated)
@@ -329,7 +401,11 @@ class KairosRepository(private val dao: KairosDao) {
     return teacher
   }
 
-  suspend fun createClassroom(teacherId: String, name: String): ClassroomEntity {
+  suspend fun createClassroom(
+    teacherId: String,
+    name: String,
+    gradeCourse: GradeCourse = GradeCourse.EP_5,
+  ): ClassroomEntity {
     val cleanCode = ("K" + (1000 + Random.nextInt(8999)))
     val classroom = ClassroomEntity(
       id = UUID.randomUUID().toString(),
@@ -337,6 +413,7 @@ class KairosRepository(private val dao: KairosDao) {
       code = cleanCode,
       name = name.trim(),
       createdAt = System.currentTimeMillis(),
+      gradeCourse = gradeCourse.code,
     )
     dao.insertClassroom(classroom)
     // Add 3 starter anonymous seats automatically
@@ -362,6 +439,19 @@ class KairosRepository(private val dao: KairosDao) {
     }
     dao.insertStudents(starter)
     return classroom
+  }
+
+  suspend fun updateClassroomCourse(classroomId: String, gradeCourse: GradeCourse) {
+    val current = dao.findClassroomById(classroomId) ?: return
+    dao.updateClassroom(current.copy(gradeCourse = gradeCourse.code))
+  }
+
+  suspend fun saveTransversalProject(project: TransversalProject) {
+    dao.upsertProject(project.toEntity())
+  }
+
+  suspend fun deleteTransversalProject(projectId: String) {
+    dao.deleteProject(projectId)
   }
 
   suspend fun addStudentToClassroom(classroomId: String): StudentEntity {
@@ -429,6 +519,10 @@ class KairosRepository(private val dao: KairosDao) {
       if (code.isBlank()) null else InterestTopic.fromCode(code)
     }
 
+    val miProfile = IntelligenceProfile.fromCsv(student.miScoresCsv)
+    val baseIdeas = ExerciseContentStrings.homeIdeas(interests, lang)
+    val miIdea = ExerciseContentStrings.intelligenceHomeIdea(miProfile.dominant, lang)
+
     return FamilySummary(
       studentCode = student.studentCode,
       avatar = student.avatar,
@@ -439,9 +533,11 @@ class KairosRepository(private val dao: KairosDao) {
       focusSkill = lowestSkill,
       mood = MoodState.fromCode(student.mood),
       interests = interests,
-      homeIdeas = ExerciseContentStrings.homeIdeas(interests, lang),
+      homeIdeas = (listOf(miIdea) + baseIdeas).distinct(),
       expiresAt = link.expiresAt,
       isRevoked = link.isRevoked,
+      intelligenceProfile = miProfile,
+      teacherAdaptationNote = student.teacherAdaptationNote,
     )
   }
 
@@ -459,6 +555,10 @@ class KairosRepository(private val dao: KairosDao) {
         consecutiveErrors = 0,
         fatigueFlag = false,
         practiceMinutesWeek = 0,
+        miScoresCsv = "",
+        teacherAnchorIntelligence = "",
+        teacherTargetIntelligence = "",
+        teacherAdaptationNote = "",
         updatedAt = System.currentTimeMillis(),
       ),
     )
@@ -468,14 +568,17 @@ class KairosRepository(private val dao: KairosDao) {
     val classroom = dao.findClassroomById(classroomId)
     val students = dao.getStudentsInClassroom(classroomId)
     val mastery = dao.getClassroomMastery(classroomId).groupBy { it.studentId }
-    val header = "classroom,student_code,calibrated,effort_points,mood,minutes_week,F1,F2,F3,F4,F5"
+    val miHeaders = IntelligenceType.entries.joinToString(",") { "mi_${it.code}" }
+    val header = "classroom,student_code,calibrated,effort_points,mood,minutes_week,F1,F2,F3,F4,F5,dominant_mi,$miHeaders"
     val rows = students.map { s ->
       val mMap = mastery[s.id].orEmpty().associateBy { it.skillCode }
       val fVals = SkillId.entries.joinToString(",") { sk ->
         val p = mMap[sk.code]?.pMastery ?: 0.0
         "%.2f".format(p)
       }
-      "${classroom?.code ?: ""},${s.studentCode},${s.isCalibrated},${s.effortPoints},${s.mood},${s.practiceMinutesWeek},$fVals"
+      val profile = IntelligenceProfile.fromCsv(s.miScoresCsv)
+      val miVals = IntelligenceType.entries.joinToString(",") { profile.scoreOf(it).toString() }
+      "${classroom?.code ?: ""},${s.studentCode},${s.isCalibrated},${s.effortPoints},${s.mood},${s.practiceMinutesWeek},$fVals,${profile.dominant.code},$miVals"
     }
     return (listOf(header) + rows).joinToString("\n")
   }
@@ -491,5 +594,64 @@ class KairosRepository(private val dao: KairosDao) {
   private fun parseBadges(csv: String): Set<BadgeId> {
     if (csv.isBlank()) return emptySet()
     return csv.split(",").mapNotNull { BadgeId.fromCode(it.trim()) }.toSet()
+  }
+
+  private fun TransversalProject.toEntity(): TransversalProjectEntity = TransversalProjectEntity(
+    id = id,
+    classroomId = classroomId,
+    title = title,
+    courseCode = course.code,
+    axisCode = axis.code,
+    subjectsCsv = subjects.joinToString(",") { it.code },
+    competencesCsv = keyCompetences.joinToString(",") { it.code },
+    stageObjectivesText = stageObjectives.joinToString("\n"),
+    specificCompetenciesText = specificCompetencies.joinToString("\n"),
+    evaluationCriteriaText = evaluationCriteria.joinToString("\n"),
+    saberesBasicosText = saberesBasicos.joinToString("\n"),
+    drivingQuestion = drivingQuestion,
+    finalProduct = finalProduct,
+    sessionsCount = sessionsCount,
+    phaseInitial = phaseInitial,
+    phaseDevelopment = phaseDevelopment,
+    phaseFinal = phaseFinal,
+    duaMeasures = duaMeasures,
+    miRolesText = miTeamRoles.entries.joinToString("\n") { "${it.key.code}::${it.value}" },
+    evaluationInstruments = evaluationInstruments,
+    createdAt = createdAt,
+  )
+
+  private fun TransversalProjectEntity.toDomain(): TransversalProject {
+    val roles = linkedMapOf<IntelligenceType, String>()
+    miRolesText.split("\n").forEach { line ->
+      val idx = line.indexOf("::")
+      if (idx > 0) {
+        val type = IntelligenceType.fromCode(line.substring(0, idx))
+        val role = line.substring(idx + 2)
+        if (type != null) roles[type] = role
+      }
+    }
+    return TransversalProject(
+      id = id,
+      classroomId = classroomId,
+      title = title,
+      course = GradeCourse.fromCode(courseCode),
+      axis = TransversalAxis.fromCode(axisCode),
+      subjects = subjectsCsv.split(",").mapNotNull { CurriculumSubject.fromCode(it) },
+      keyCompetences = competencesCsv.split(",").mapNotNull { KeyCompetence.fromCode(it) },
+      stageObjectives = stageObjectivesText.split("\n").filter { it.isNotBlank() },
+      specificCompetencies = specificCompetenciesText.split("\n").filter { it.isNotBlank() },
+      evaluationCriteria = evaluationCriteriaText.split("\n").filter { it.isNotBlank() },
+      saberesBasicos = saberesBasicosText.split("\n").filter { it.isNotBlank() },
+      drivingQuestion = drivingQuestion,
+      finalProduct = finalProduct,
+      sessionsCount = sessionsCount,
+      phaseInitial = phaseInitial,
+      phaseDevelopment = phaseDevelopment,
+      phaseFinal = phaseFinal,
+      duaMeasures = duaMeasures,
+      miTeamRoles = roles,
+      evaluationInstruments = evaluationInstruments,
+      createdAt = createdAt,
+    )
   }
 }

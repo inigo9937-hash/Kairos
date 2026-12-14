@@ -25,6 +25,7 @@ data class ClassroomEntity(
   val code: String,
   val name: String,
   val createdAt: Long,
+  val gradeCourse: String = "EP_5",
 )
 
 @Entity(
@@ -47,6 +48,10 @@ data class StudentEntity(
   val fatigueFlag: Boolean,
   val practiceMinutesWeek: Int,
   val updatedAt: Long,
+  val miScoresCsv: String = "",
+  val teacherAnchorIntelligence: String = "",
+  val teacherTargetIntelligence: String = "",
+  val teacherAdaptationNote: String = "",
 )
 
 @Entity(
@@ -91,4 +96,32 @@ data class FamilyLinkEntity(
   val createdAt: Long,
   val expiresAt: Long,
   val isRevoked: Boolean,
+)
+
+@Entity(
+  tableName = "transversal_projects",
+  indices = [Index(value = ["classroomId"])],
+)
+data class TransversalProjectEntity(
+  @PrimaryKey val id: String,
+  val classroomId: String,
+  val title: String,
+  val courseCode: String,
+  val axisCode: String,
+  val subjectsCsv: String,
+  val competencesCsv: String,
+  val stageObjectivesText: String,
+  val specificCompetenciesText: String,
+  val evaluationCriteriaText: String,
+  val saberesBasicosText: String,
+  val drivingQuestion: String,
+  val finalProduct: String,
+  val sessionsCount: Int,
+  val phaseInitial: String,
+  val phaseDevelopment: String,
+  val phaseFinal: String,
+  val duaMeasures: String,
+  val miRolesText: String,
+  val evaluationInstruments: String,
+  val createdAt: Long,
 )

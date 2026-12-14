@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
@@ -61,11 +62,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.i18n.KairosStrings
+import com.example.domain.i18n.MultipleIntelligencesStrings
 import com.example.domain.model.AppLang
 import com.example.domain.model.BadgeId
+import com.example.domain.model.IntelligenceProfile
+import com.example.domain.model.IntelligenceType
 import com.example.domain.model.MoodState
 import com.example.domain.model.PresentationFormat
 import com.example.ui.components.FractionVisualCard
+import com.example.ui.components.MultipleIntelligencesProfileCard
 import com.example.ui.components.rememberKairosTts
 import com.example.ui.theme.MasteryHigh
 import com.example.ui.theme.MasteryHighBg
@@ -91,8 +96,10 @@ fun StudentStudyScreen(
   modifier: Modifier = Modifier,
 ) {
   val s = KairosStrings.ui(lang)
+  val mi = MultipleIntelligencesStrings.ui(lang)
   val tts = rememberKairosTts()
   var showBadgesDialog by remember { mutableStateOf(false) }
+  var showMiProfileDialog by remember { mutableStateOf(false) }
 
   val student = state.student
   val exercise = state.currentExercise
@@ -159,6 +166,18 @@ fun StudentStudyScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
               IconButton(
+                onClick = { showMiProfileDialog = true },
+                modifier = Modifier
+                  .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                  .testTag("study_mi_profile_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Psychology,
+                  contentDescription = mi.miProfileButton,
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+              }
+              IconButton(
                 onClick = { showBadgesDialog = true },
                 modifier = Modifier
                   .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -205,6 +224,38 @@ fun StudentStudyScreen(
       }
 
       if (exercise != null) {
+        // Intelligence Bridge Banner: build from strongest intelligence to grow another
+        val bridge = exercise.bridgeStrategy
+        if (!state.isCalibrationMode && bridge != null) {
+          val anchorLabel = "${bridge.anchor.emoji} ${MultipleIntelligencesStrings.intelligenceName(bridge.anchor, lang)}"
+          val targetLabel = "${bridge.target.emoji} ${MultipleIntelligencesStrings.intelligenceName(bridge.target, lang)}"
+          Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable { showMiProfileDialog = true }
+              .testTag("study_mi_bridge_banner"),
+          ) {
+            Column(
+              modifier = Modifier.padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              Text(
+                text = "✨ ${mi.miBridgeBannerTitle}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Text(
+                text = mi.miBridgeLabel.format(anchorLabel, targetLabel),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+            }
+          }
+        }
+
         // Contextual adaptive banners
         if (exercise.isScaffolding) {
           Surface(
@@ -514,6 +565,52 @@ fun StudentStudyScreen(
       },
       confirmButton = {
         TextButton(onClick = { showBadgesDialog = false }) { Text(s.close) }
+      },
+    )
+  }
+
+  if (showMiProfileDialog && student != null) {
+    val profile = IntelligenceProfile.fromCsv(student.miScoresCsv)
+    val anchorOverride = IntelligenceType.fromCode(student.teacherAnchorIntelligence)
+    val targetOverride = IntelligenceType.fromCode(student.teacherTargetIntelligence)
+    AlertDialog(
+      onDismissRequest = { showMiProfileDialog = false },
+      title = { Text("${student.avatar} ${mi.miSectionTitle}") },
+      text = {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Text(
+            text = mi.miProfileSubtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          if (student.teacherAdaptationNote.isNotBlank()) {
+            Surface(
+              shape = MaterialTheme.shapes.small,
+              color = MaterialTheme.colorScheme.secondaryContainer,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "👩‍🏫 ${student.teacherAdaptationNote}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(10.dp),
+              )
+            }
+          }
+          MultipleIntelligencesProfileCard(
+            profile = profile,
+            lang = lang,
+            compact = false,
+            highlightAnchor = anchorOverride,
+            highlightTarget = targetOverride,
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showMiProfileDialog = false }) { Text(s.close) }
       },
     )
   }

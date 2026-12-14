@@ -94,6 +94,90 @@ object ExportHelper {
     """.trimIndent()
   }
 
+  fun complementaryGroupsToHtml(
+    classCode: String,
+    groups: List<com.example.domain.model.ComplementaryGroup>,
+    lang: AppLang,
+  ): String {
+    val mi = com.example.domain.i18n.MultipleIntelligencesStrings.ui(lang)
+    val cards = groups.joinToString("") { g ->
+      val membersHtml = g.members.joinToString("") { m ->
+        val intel = com.example.domain.i18n.MultipleIntelligencesStrings.intelligenceName(m.dominantIntelligence, lang)
+        val role = com.example.domain.i18n.MultipleIntelligencesStrings.cooperativeRoleTitle(m.dominantIntelligence, lang)
+        "<li style=\"margin:4px 0;\"><strong>${m.avatar} ${m.studentCode}</strong> · ${m.dominantIntelligence.emoji} $intel — <em>$role</em></li>"
+      }
+      """
+      <div style="border:1px solid #d4cec0;border-radius:12px;padding:14px;margin-bottom:12px;background:#ffffff;">
+        <div style="font-weight:700;color:#294cc0;font-size:16px;margin-bottom:6px;">${mi.miTeamTitle.format(g.groupNumber)}</div>
+        <p style="margin:0 0 8px 0;font-size:13px;color:#555d70;">${escapeHtml(g.feedbackPrompt)}</p>
+        <ul style="margin:0;padding-left:18px;font-size:14px;">$membersHtml</ul>
+      </div>
+      """.trimIndent()
+    }
+    return """
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8"><title>${mi.miGroupsModeComplementary}</title></head>
+      <body style="font-family:sans-serif;padding:20px;background:#faf8f3;color:#1a1e2b;">
+        <h1 style="color:#294cc0;">KAIROS EDU · $classCode · ${mi.miGroupsModeComplementary}</h1>
+        $cards
+      </body>
+      </html>
+    """.trimIndent()
+  }
+
+  fun transversalProjectToHtml(
+    classCode: String,
+    project: com.example.domain.model.TransversalProject,
+    lang: AppLang,
+  ): String {
+    val cs = com.example.domain.i18n.CurriculumStrings.ui(lang)
+    val courseLabel = com.example.domain.i18n.CurriculumStrings.courseShortName(project.course, lang)
+    val cycleLabel = com.example.domain.i18n.CurriculumStrings.cycleName(project.course.cycle, lang)
+    val axisLabel = com.example.domain.i18n.CurriculumStrings.axisName(project.axis, lang)
+    val subjectsStr = project.subjects.joinToString(" · ") {
+      com.example.domain.i18n.CurriculumStrings.subjectName(it, lang)
+    }
+    val competencesStr = project.keyCompetences.joinToString(" | ") { it.code }
+    val objList = project.stageObjectives.joinToString("") { "<li>${escapeHtml(it)}</li>" }
+    val specList = project.specificCompetencies.joinToString("") { "<li>${escapeHtml(it)}</li>" }
+    val critList = project.evaluationCriteria.joinToString("") { "<li>${escapeHtml(it)}</li>" }
+    val saberesList = project.saberesBasicos.joinToString("") { "<li>${escapeHtml(it)}</li>" }
+    val miRolesList = project.miTeamRoles.entries.joinToString("") { (type, role) ->
+      val name = com.example.domain.i18n.MultipleIntelligencesStrings.intelligenceName(type, lang)
+      "<li><strong>${type.emoji} ${escapeHtml(name)}:</strong> ${escapeHtml(role)}</li>"
+    }
+    return """
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8"><title>${escapeHtml(project.title)}</title></head>
+      <body style="font-family:sans-serif;background:#faf8f3;color:#1a1e2b;padding:24px;line-height:1.45;">
+        <h1 style="color:#294cc0;margin-bottom:4px;">KAIROS EDU · ${escapeHtml(project.title)}</h1>
+        <p style="color:#555d70;margin-top:0;">$classCode · $courseLabel ($cycleLabel) · ${project.axis.emoji} ${escapeHtml(axisLabel)} · ${project.sessionsCount} sesiones</p>
+        <div style="background:#fff;border:1px solid #d4cec0;border-radius:12px;padding:14px;margin-bottom:12px;">
+          <div><strong>${escapeHtml(cs.drivingQuestionLabel)}:</strong> ${escapeHtml(project.drivingQuestion)}</div>
+          <div style="margin-top:6px;"><strong>${escapeHtml(cs.finalProductLabel)}:</strong> ${escapeHtml(project.finalProduct)}</div>
+          <div style="margin-top:6px;"><strong>${escapeHtml(cs.subjectsSelectorLabel)}:</strong> ${escapeHtml(subjectsStr)}</div>
+          <div style="margin-top:6px;"><strong>${escapeHtml(cs.keyCompetencesLabel)}:</strong> $competencesStr</div>
+        </div>
+        <h3>${escapeHtml(cs.stageObjectivesLabel)}</h3><ul>$objList</ul>
+        <h3>${escapeHtml(cs.specificCompetenciesLabel)}</h3><ul>$specList</ul>
+        <h3>${escapeHtml(cs.evaluationCriteriaLabel)}</h3><ul>$critList</ul>
+        <h3>${escapeHtml(cs.saberesBasicosLabel)}</h3><ul>$saberesList</ul>
+        <h3>${escapeHtml(cs.sequenceTitle)}</h3>
+        <div style="background:#fff;border:1px solid #d4cec0;border-radius:12px;padding:14px;margin-bottom:12px;">
+          <p><strong>${escapeHtml(cs.phaseInitialLabel)}:</strong> ${escapeHtml(project.phaseInitial)}</p>
+          <p><strong>${escapeHtml(cs.phaseDevelopmentLabel)}:</strong> ${escapeHtml(project.phaseDevelopment)}</p>
+          <p><strong>${escapeHtml(cs.phaseFinalLabel)}:</strong> ${escapeHtml(project.phaseFinal)}</p>
+        </div>
+        <h3>${escapeHtml(cs.duaMeasuresLabel)}</h3><p>${escapeHtml(project.duaMeasures)}</p>
+        <h3>${escapeHtml(cs.miRolesTitle)}</h3><ul>$miRolesList</ul>
+        <h3>${escapeHtml(cs.evaluationInstrumentsLabel)}</h3><p>${escapeHtml(project.evaluationInstruments)}</p>
+      </body>
+      </html>
+    """.trimIndent()
+  }
+
   fun printHtmlDocument(context: Context, jobName: String, html: String) {
     val webView = WebView(context)
     webView.webViewClient = object : WebViewClient() {

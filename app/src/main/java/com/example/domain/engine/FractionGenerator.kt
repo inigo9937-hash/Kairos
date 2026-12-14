@@ -1,13 +1,16 @@
 package com.example.domain.engine
 
+import com.example.domain.i18n.ExerciseContentStrings
 import com.example.domain.i18n.KairosStrings
 import com.example.domain.model.AnswerOption
 import com.example.domain.model.AppLang
+import com.example.domain.model.BridgeStrategy
 import com.example.domain.model.DuaLevel
 import com.example.domain.model.DuaWorksheet
 import com.example.domain.model.DuaWorksheetItem
 import com.example.domain.model.ErrorPattern
 import com.example.domain.model.FractionExercise
+import com.example.domain.model.IntelligenceType
 import com.example.domain.model.InterestTopic
 import com.example.domain.model.PresentationFormat
 import com.example.domain.model.SkillId
@@ -26,15 +29,17 @@ object FractionGenerator {
     isScaffolding: Boolean = false,
     isSpacedReview: Boolean = false,
     seed: Int = Random.nextInt(1, 100_000),
+    bridgeStrategy: BridgeStrategy? = null,
   ): FractionExercise {
     val rng = Random(seed)
-    val exercise = when (skillId) {
+    val baseExercise = when (skillId) {
       SkillId.F1_CONCEPT -> buildConcept(format, lang, interest, rng, isScaffolding, isSpacedReview)
       SkillId.F2_EQUIVALENT -> buildEquivalent(format, lang, interest, rng, isScaffolding, isSpacedReview)
       SkillId.F3_COMPARE -> buildCompare(format, lang, interest, rng, isScaffolding, isSpacedReview)
       SkillId.F4_ADD_SUB_SAME -> buildAddSubSame(format, lang, interest, rng, isScaffolding, isSpacedReview)
       SkillId.F5_PROBLEM_DIFF -> buildDiffProblem(format, lang, interest, rng, isScaffolding, isSpacedReview)
     }
+    val exercise = baseExercise.copy(bridgeStrategy = bridgeStrategy)
     require(passesGuardrails(exercise)) { "Generated exercise failed guardrails" }
     return exercise
   }
@@ -498,15 +503,16 @@ object FractionGenerator {
     level: DuaLevel,
     skillId: SkillId,
     lang: AppLang,
+    targetIntelligence: IntelligenceType? = null,
   ): DuaWorksheet {
     val skillTitle = KairosStrings.skillName(skillId, lang)
     val levelTitle = KairosStrings.duaLevelName(level, lang)
-    val format = when (level) {
+    val format = targetIntelligence?.suggestedFormat ?: when (level) {
       DuaLevel.SUPPORT -> PresentationFormat.EASY_READ
       DuaLevel.BASE -> PresentationFormat.VISUAL
       DuaLevel.CHALLENGE -> PresentationFormat.STORY
     }
-    val scaffoldNote = when (lang) {
+    val baseScaffoldNote = when (lang) {
       AppLang.ES -> when (level) {
         DuaLevel.SUPPORT -> "Apoyo DUA: usa colores o tiras recortables antes de responder."
         DuaLevel.BASE -> "Pauta: comprueba tu resultado con un dibujo de barra."
@@ -523,10 +529,17 @@ object FractionGenerator {
         DuaLevel.CHALLENGE -> "Extension: explain in your own words why your rule works."
       }
     }
+    val scaffoldNote = if (targetIntelligence != null) {
+      ExerciseContentStrings.intelligenceWorksheetNote(targetIntelligence, lang)
+    } else {
+      baseScaffoldNote
+    }
+
+    val miTag = targetIntelligence?.let { " · ${it.emoji} ${KairosStrings.intelligenceName(it, lang)}" } ?: ""
     val instructions = when (lang) {
-      AppLang.ES -> "Ficha multinivel DUA · Aula $classroomCode · Responde a tu ritmo apoyándote en los esquemas."
-      AppLang.EU -> "IUD fitxa mailakatua · $classroomCode gela · Erantzun zure erritmoan eskemetan oinarrituta."
-      AppLang.EN -> "Multilevel UDL Worksheet · Class $classroomCode · Work at your own pace using the diagrams."
+      AppLang.ES -> "Ficha multinivel DUA · Aula $classroomCode$miTag · Responde apoyándote en tu estilo más fuerte."
+      AppLang.EU -> "IUD fitxa mailakatua · $classroomCode gela$miTag · Erantzun zure indarguneetan oinarrituta."
+      AppLang.EN -> "Multilevel UDL Worksheet · Class $classroomCode$miTag · Build from your strongest intelligence."
     }
 
     val targetSkill = if (level == DuaLevel.SUPPORT && skillId.prerequisite != null) skillId.prerequisite else skillId
@@ -537,7 +550,7 @@ object FractionGenerator {
         format = format,
         lang = lang,
         interest = interests[idx % interests.size],
-        seed = (classroomCode.hashCode() + level.ordinal * 97 + skillId.ordinal * 31 + idx * 13),
+        seed = (classroomCode.hashCode() + level.ordinal * 97 + skillId.ordinal * 31 + (targetIntelligence?.ordinal ?: 0) * 19 + idx * 13),
       )
       DuaWorksheetItem(
         number = idx,
@@ -552,10 +565,11 @@ object FractionGenerator {
       level = level,
       skillId = skillId,
       lang = lang,
-      title = "$skillTitle · $levelTitle",
+      title = "$skillTitle · $levelTitle$miTag",
       instructions = instructions,
       items = items,
       generatedAt = System.currentTimeMillis(),
+      targetIntelligence = targetIntelligence,
     )
   }
 

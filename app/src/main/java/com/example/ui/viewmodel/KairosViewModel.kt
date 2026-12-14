@@ -15,25 +15,36 @@ import com.example.data.repository.KairosRepository
 import com.example.domain.engine.AdaptiveEngine
 import com.example.domain.engine.AnalyticsEngine
 import com.example.domain.engine.BktEngine
+import com.example.domain.engine.CurriculumCatalog
 import com.example.domain.engine.FractionGenerator
+import com.example.domain.engine.MultipleIntelligencesEngine
 import com.example.domain.engine.StudentAnalyticsInput
+import com.example.domain.engine.StudentMiInput
+import com.example.domain.engine.TransversalProjectEngine
 import com.example.domain.i18n.ExerciseContentStrings
 import com.example.domain.model.AccessibilitySettings
 import com.example.domain.model.AdaptationReason
 import com.example.domain.model.AppLang
 import com.example.domain.model.BadgeId
+import com.example.domain.model.ComplementaryGroup
+import com.example.domain.model.CurriculumSubject
 import com.example.domain.model.DuaLevel
 import com.example.domain.model.DuaWorksheet
 import com.example.domain.model.ErrorPattern
 import com.example.domain.model.ErrorPatternCount
 import com.example.domain.model.FamilySummary
 import com.example.domain.model.FractionExercise
+import com.example.domain.model.GradeCourse
+import com.example.domain.model.IntelligenceProfile
+import com.example.domain.model.IntelligenceType
 import com.example.domain.model.InterestTopic
 import com.example.domain.model.MoodState
 import com.example.domain.model.PresentationFormat
 import com.example.domain.model.SkillId
 import com.example.domain.model.StudentAlert
 import com.example.domain.model.SuggestedGroup
+import com.example.domain.model.TransversalAxis
+import com.example.domain.model.TransversalProject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -73,8 +84,10 @@ data class TeacherClassroomState(
   val masteryByStudent: Map<String, Map<SkillId, MasteryEntity>> = emptyMap(),
   val alerts: List<StudentAlert> = emptyList(),
   val groups: List<SuggestedGroup> = emptyList(),
+  val complementaryGroups: List<ComplementaryGroup> = emptyList(),
   val frequentErrors: List<ErrorPatternCount> = emptyList(),
   val events: List<LearningEventEntity> = emptyList(),
+  val savedProjects: List<TransversalProject> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -116,25 +129,59 @@ class KairosViewModel(
   private val _duaSkill = MutableStateFlow(SkillId.F2_EQUIVALENT)
   val duaSkill: StateFlow<SkillId> = _duaSkill.asStateFlow()
 
+  private val _duaIntelligence = MutableStateFlow<IntelligenceType?>(null)
+  val duaIntelligence: StateFlow<IntelligenceType?> = _duaIntelligence.asStateFlow()
+
+  private val _teamSize = MutableStateFlow(4)
+  val teamSize: StateFlow<Int> = _teamSize.asStateFlow()
+
+  private val _teamFocusSkill = MutableStateFlow(SkillId.F2_EQUIVALENT)
+  val teamFocusSkill: StateFlow<SkillId> = _teamFocusSkill.asStateFlow()
+
+  private val _projectCourse = MutableStateFlow(GradeCourse.EP_5)
+  val projectCourse: StateFlow<GradeCourse> = _projectCourse.asStateFlow()
+
+  private val _projectAxis = MutableStateFlow(TransversalAxis.SUSTAINABILITY)
+  val projectAxis: StateFlow<TransversalAxis> = _projectAxis.asStateFlow()
+
+  private val _projectSubjects = MutableStateFlow(
+    CurriculumCatalog.defaultSubjectsFor(GradeCourse.EP_5, TransversalAxis.SUSTAINABILITY),
+  )
+  val projectSubjects: StateFlow<List<CurriculumSubject>> = _projectSubjects.asStateFlow()
+
+  private val _projectDraftOverride = MutableStateFlow<TransversalProject?>(null)
+
   val classrooms: StateFlow<List<ClassroomEntity>> = repository.observeClassrooms()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  private data class TeacherConfig(
+    val list: List<ClassroomEntity>,
+    val active: ClassroomEntity?,
+    val lang: AppLang,
+    val teamSize: Int,
+    val teamSkill: SkillId,
+  )
 
   val teacherClassroomState: StateFlow<TeacherClassroomState> = combine(
     classrooms,
     _selectedClassroomId,
     lang,
-  ) { list, selectedId, activeLang ->
+    _teamSize,
+    _teamFocusSkill,
+  ) { list, selectedId, activeLang, size, skill ->
     val active = list.firstOrNull { it.id == selectedId } ?: list.firstOrNull()
-    Triple(list, active, activeLang)
-  }.flatMapLatest { (list, active, activeLang) ->
+    TeacherConfig(list, active, activeLang, size, skill)
+  }.flatMapLatest { cfg ->
+    val active = cfg.active
     if (active == null) {
-      flowOf(TeacherClassroomState(classrooms = list))
+      flowOf(TeacherClassroomState(classrooms = cfg.list))
     } else {
       combine(
         repository.observeStudents(active.id),
         repository.observeClassroomMastery(active.id),
         repository.observeClassroomEvents(active.id),
-      ) { students, masteryRows, events ->
+        repository.observeClassroomProjects(active.id),
+      ) { students, masteryRows, events, savedProjects ->
         val masteryMap = masteryRows.groupBy { it.studentId }
           .mapValues { (_, rows) -> rows.associateBy { SkillId.fromCode(it.skillCode) } }
 
@@ -157,16 +204,37 @@ class KairosViewModel(
           )
         }
 
+        val miInputs = students.map { st ->
+          val mMap = masteryMap[st.id].orEmpty()
+          val avg = if (mMap.isEmpty()) BktEngine.DEFAULT_P_INIT
+          else SkillId.entries.map { mMap[it]?.pMastery ?: BktEngine.DEFAULT_P_INIT }.average()
+          StudentMiInput(
+            studentId = st.id,
+            studentCode = st.studentCode,
+            avatar = st.avatar,
+            isCalibrated = st.isCalibrated,
+            profile = IntelligenceProfile.fromCsv(st.miScoresCsv),
+            avgMastery = avg,
+          )
+        }
+
         val patterns = events.map { ErrorPattern.fromCode(it.errorPatternCode) }
         TeacherClassroomState(
-          classrooms = list,
+          classrooms = cfg.list,
           activeClassroom = active,
           students = students,
           masteryByStudent = masteryMap,
           alerts = AnalyticsEngine.computeAlerts(analyticsInputs),
-          groups = AnalyticsEngine.suggestGroups(analyticsInputs, activeLang),
+          groups = AnalyticsEngine.suggestGroups(analyticsInputs, cfg.lang),
+          complementaryGroups = MultipleIntelligencesEngine.suggestComplementaryGroups(
+            students = miInputs,
+            teamSize = cfg.teamSize,
+            focusSkill = cfg.teamSkill,
+            lang = cfg.lang,
+          ),
           frequentErrors = AnalyticsEngine.aggregateErrorPatterns(patterns),
           events = events,
+          savedProjects = savedProjects,
         )
       }
     }
@@ -192,13 +260,15 @@ class KairosViewModel(
     teacherClassroomState,
     _duaLevel,
     _duaSkill,
+    _duaIntelligence,
     lang,
-  ) { state, level, skill, activeLang ->
+  ) { state, level, skill, intel, activeLang ->
     FractionGenerator.generateDuaWorksheet(
       classroomCode = state.activeClassroom?.code ?: DemoSeeder.DEMO_CLASS_CODE,
       level = level,
       skillId = skill,
       lang = activeLang,
+      targetIntelligence = intel,
     )
   }.stateIn(
     viewModelScope,
@@ -208,6 +278,42 @@ class KairosViewModel(
       DuaLevel.BASE,
       SkillId.F2_EQUIVALENT,
       AppLang.ES,
+    ),
+  )
+
+  private data class ProjectBuilderKey(
+    val classroomId: String,
+    val course: GradeCourse,
+    val axis: TransversalAxis,
+    val subjects: List<CurriculumSubject>,
+    val activeLang: AppLang,
+  )
+
+  val activeProjectDraft: StateFlow<TransversalProject> = combine(
+    teacherClassroomState.map { it.activeClassroom?.id ?: DemoSeeder.DEMO_CLASS_ID },
+    _projectCourse,
+    _projectAxis,
+    _projectSubjects,
+    lang,
+  ) { classId, course, axis, subjects, activeLang ->
+    ProjectBuilderKey(classId, course, axis, subjects, activeLang)
+  }.combine(_projectDraftOverride) { key, override ->
+    override ?: TransversalProjectEngine.generateBlueprint(
+      classroomId = key.classroomId,
+      course = key.course,
+      axis = key.axis,
+      requestedSubjects = key.subjects,
+      lang = key.activeLang,
+    )
+  }.stateIn(
+    viewModelScope,
+    SharingStarted.WhileSubscribed(5000),
+    TransversalProjectEngine.generateBlueprint(
+      classroomId = DemoSeeder.DEMO_CLASS_ID,
+      course = GradeCourse.EP_5,
+      axis = TransversalAxis.SUSTAINABILITY,
+      requestedSubjects = CurriculumCatalog.defaultSubjectsFor(GradeCourse.EP_5, TransversalAxis.SUSTAINABILITY),
+      lang = AppLang.ES,
     ),
   )
 
@@ -305,11 +411,17 @@ class KairosViewModel(
     avatar: String,
     interests: List<InterestTopic>,
     preferredFormat: PresentationFormat,
+    miResponses: Map<IntelligenceType, Int> = emptyMap(),
   ) {
     viewModelScope.launch {
       val studentId = _studyState.value.student?.id ?: return@launch
-      val updated = repository.saveOnboardingPreferences(studentId, avatar, interests, preferredFormat)
-        ?: return@launch
+      val updated = repository.saveOnboardingPreferences(
+        studentId = studentId,
+        avatar = avatar,
+        interests = interests,
+        preferredFormat = preferredFormat,
+        miResponses = miResponses,
+      ) ?: return@launch
       val skill = SkillId.entries.first()
       val ex = FractionGenerator.generate(
         skillId = skill,
@@ -458,6 +570,9 @@ class KairosViewModel(
   private suspend fun loadNextAdaptiveExercise(student: StudentEntity) {
     val mastery = repository.getStudentMasterySnapshots(student.id)
     val currentSkill = _studyState.value.currentExercise?.skillId
+    val profile = IntelligenceProfile.fromCsv(student.miScoresCsv)
+    val anchorOverride = IntelligenceType.fromCode(student.teacherAnchorIntelligence)
+    val targetOverride = IntelligenceType.fromCode(student.teacherTargetIntelligence)
     val decision = AdaptiveEngine.decideNextStep(
       masteryList = mastery,
       preferredFormat = PresentationFormat.fromCode(student.preferredFormat),
@@ -466,6 +581,9 @@ class KairosViewModel(
       lastSkill = currentSkill,
       mood = MoodState.fromCode(student.mood),
       nowMs = System.currentTimeMillis(),
+      intelligenceProfile = profile,
+      teacherAnchorIntelligence = anchorOverride,
+      teacherTargetIntelligence = targetOverride,
     )
     val interest = parseFirstInterest(student.interestsCsv)
     val ex = FractionGenerator.generate(
@@ -475,6 +593,7 @@ class KairosViewModel(
       interest = interest,
       isScaffolding = decision.reason == AdaptationReason.SCAFFOLDING_PREREQUISITE,
       isSpacedReview = decision.reason == AdaptationReason.SPACED_REVIEW,
+      bridgeStrategy = decision.bridgeStrategy,
     )
     _studyState.update {
       it.copy(
@@ -562,14 +681,81 @@ class KairosViewModel(
 
   fun selectClassroom(classroomId: String) {
     _selectedClassroomId.value = classroomId
+    val cls = classrooms.value.firstOrNull { it.id == classroomId }
+    if (cls != null) {
+      val course = GradeCourse.fromCode(cls.gradeCourse)
+      selectProjectCourse(course)
+    }
   }
 
-  fun createClassroom(name: String) {
+  fun createClassroom(name: String, gradeCourse: GradeCourse = GradeCourse.EP_5) {
     val teacherId = _activeTeacher.value?.id ?: DemoSeeder.DEMO_TEACHER_ID
     if (name.isBlank()) return
     viewModelScope.launch {
-      val created = repository.createClassroom(teacherId, name)
+      val created = repository.createClassroom(teacherId, name, gradeCourse)
       _selectedClassroomId.value = created.id
+      selectProjectCourse(gradeCourse)
+    }
+  }
+
+  fun updateActiveClassroomCourse(course: GradeCourse) {
+    val classroomId = teacherClassroomState.value.activeClassroom?.id ?: return
+    viewModelScope.launch {
+      repository.updateClassroomCourse(classroomId, course)
+    }
+  }
+
+  fun selectProjectCourse(course: GradeCourse) {
+    _projectCourse.value = course
+    _projectDraftOverride.value = null
+    val kept = _projectSubjects.value.filter { it in course.subjects }
+    _projectSubjects.value = if (kept.size >= 2) {
+      kept
+    } else {
+      CurriculumCatalog.defaultSubjectsFor(course, _projectAxis.value)
+    }
+  }
+
+  fun selectProjectAxis(axis: TransversalAxis) {
+    _projectAxis.value = axis
+    _projectDraftOverride.value = null
+    _projectSubjects.value = CurriculumCatalog.defaultSubjectsFor(_projectCourse.value, axis)
+  }
+
+  fun toggleProjectSubject(subject: CurriculumSubject) {
+    if (subject !in _projectCourse.value.subjects) return
+    _projectDraftOverride.value = null
+    _projectSubjects.update { current ->
+      if (subject in current) {
+        if (current.size <= 1) current else current - subject
+      } else {
+        if (current.size >= 5) current.drop(1) + subject else current + subject
+      }
+    }
+  }
+
+  fun regenerateProjectDraft() {
+    _projectDraftOverride.value = null
+  }
+
+  fun loadProjectIntoStudio(project: TransversalProject) {
+    _projectCourse.value = project.course
+    _projectAxis.value = project.axis
+    _projectSubjects.value = project.subjects
+    _projectDraftOverride.value = project
+  }
+
+  fun saveTransversalProject(project: TransversalProject) {
+    val classroomId = teacherClassroomState.value.activeClassroom?.id ?: project.classroomId
+    val toSave = project.copy(classroomId = classroomId, createdAt = System.currentTimeMillis())
+    viewModelScope.launch {
+      repository.saveTransversalProject(toSave)
+    }
+  }
+
+  fun deleteTransversalProject(projectId: String) {
+    viewModelScope.launch {
+      repository.deleteTransversalProject(projectId)
     }
   }
 
@@ -609,6 +795,34 @@ class KairosViewModel(
 
   fun setDuaSkill(skill: SkillId) {
     _duaSkill.value = skill
+  }
+
+  fun setDuaIntelligence(type: IntelligenceType?) {
+    _duaIntelligence.value = type
+  }
+
+  fun setTeamSize(size: Int) {
+    _teamSize.value = size.coerceIn(2, 5)
+  }
+
+  fun setTeamFocusSkill(skill: SkillId) {
+    _teamFocusSkill.value = skill
+  }
+
+  fun saveTeacherIntelligenceAdaptation(
+    studentId: String,
+    anchorIntelligence: IntelligenceType?,
+    targetIntelligence: IntelligenceType?,
+    adaptationNote: String,
+  ) {
+    viewModelScope.launch {
+      repository.updateTeacherIntelligenceAdaptation(
+        studentId = studentId,
+        anchorIntelligence = anchorIntelligence,
+        targetIntelligence = targetIntelligence,
+        adaptationNote = adaptationNote,
+      )
+    }
   }
 
   suspend fun exportClassroomCsv(): String {
