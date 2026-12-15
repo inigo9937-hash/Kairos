@@ -92,6 +92,7 @@ fun KairosApp(viewModel: KairosViewModel) {
   val studentFamilyLink by viewModel.selectedStudentFamilyLink.collectAsStateWithLifecycle()
   val familySummary by viewModel.familySummary.collectAsStateWithLifecycle()
   val familyError by viewModel.familyError.collectAsStateWithLifecycle()
+  val missionState by viewModel.studentMissionState.collectAsStateWithLifecycle()
 
   val navController = rememberNavController()
   val navBackStack by navController.currentBackStackEntryAsState()
@@ -221,6 +222,9 @@ fun KairosApp(viewModel: KairosViewModel) {
             onSetMood = viewModel::setStudentMood,
             onTriggerBreak = viewModel::triggerManualBreak,
             onFinishBreak = viewModel::finishActiveBreak,
+            missionState = missionState,
+            onSubmitCourseDiagnostic = viewModel::submitCourseDiagnostic,
+            onCompleteProjectPhaseBonus = viewModel::completeStudentProjectPhaseBonus,
           )
         }
 
@@ -285,6 +289,8 @@ fun KairosApp(viewModel: KairosViewModel) {
             onToggleProjectSubject = viewModel::toggleProjectSubject,
             onRegenerateProjectDraft = viewModel::regenerateProjectDraft,
             onSaveProject = viewModel::saveTransversalProject,
+            onActivateProject = viewModel::activateProjectForClassroom,
+            onSaveProjectEvaluation = viewModel::saveProjectEvaluation,
             onLoadProject = viewModel::loadProjectIntoStudio,
             onDeleteProject = viewModel::deleteTransversalProject,
             onExportCsv = viewModel::exportClassroomCsv,
@@ -303,6 +309,8 @@ fun KairosApp(viewModel: KairosViewModel) {
             onRevokeFamilyLink = viewModel::revokeFamilyLink,
             onEraseRgpd = viewModel::eraseStudentRgpd,
             onSaveIntelligenceAdaptation = viewModel::saveTeacherIntelligenceAdaptation,
+            onSaveDuaAndObservedMi = viewModel::updateStudentDuaAndObservedMi,
+            onRotatePin = viewModel::rotateStudentPin,
           )
         }
 

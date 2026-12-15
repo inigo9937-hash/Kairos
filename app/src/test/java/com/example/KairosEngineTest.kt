@@ -3,6 +3,7 @@ package com.example
 import com.example.domain.engine.AdaptiveEngine
 import com.example.domain.engine.AnalyticsEngine
 import com.example.domain.engine.BktEngine
+import com.example.domain.engine.CourseDiagnosticEngine
 import com.example.domain.engine.CurriculumCatalog
 import com.example.domain.engine.FractionGenerator
 import com.example.domain.engine.MultipleIntelligencesEngine
@@ -13,20 +14,25 @@ import com.example.domain.i18n.KairosStrings
 import com.example.domain.model.AdaptationReason
 import com.example.domain.model.AlertType
 import com.example.domain.model.AppLang
+import com.example.domain.model.CourseDiagnosticSummary
 import com.example.domain.model.CurriculumSubject
 import com.example.domain.model.DuaLevel
+import com.example.domain.model.DuaSupportFlag
 import com.example.domain.model.GradeCourse
 import com.example.domain.model.IntelligenceProfile
 import com.example.domain.model.IntelligenceType
 import com.example.domain.model.InterestTopic
+import com.example.domain.model.KeyCompetence
 import com.example.domain.model.MoodState
 import com.example.domain.model.PresentationFormat
+import com.example.domain.model.ProjectEvaluationRecord
 import com.example.domain.model.SkillId
 import com.example.domain.model.StudentMasterySnapshot
 import com.example.domain.model.TransversalAxis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -260,5 +266,79 @@ class KairosEngineTest {
     assertTrue(sanitized.subjects.isNotEmpty())
     assertTrue(sanitized.subjects.all { it in GradeCourse.EP_1.subjects })
     assertTrue(CurriculumCatalog.stageObjectivesFor(GradeCourse.EP_1, TransversalAxis.DIGITAL_ETHICS, AppLang.EU).isNotEmpty())
+  }
+
+  @Test
+  fun course_diagnostic_adapts_by_stage_and_cycle_across_languages() {
+    val sampleCourses = listOf(GradeCourse.EP_1, GradeCourse.EP_5, GradeCourse.ESO_1, GradeCourse.ESO_4)
+    for (lang in AppLang.entries) {
+      for (course in sampleCourses) {
+        val items = CourseDiagnosticEngine.generateDiagnostic(course, lang)
+        assertEquals(4, items.size)
+        assertEquals(
+          listOf(KeyCompetence.STEM, KeyCompetence.CCL, KeyCompetence.CD, KeyCompetence.CC),
+          items.map { it.competence },
+        )
+        items.forEach { item ->
+          assertTrue(item.prompt.isNotBlank())
+          assertTrue(item.options.size >= 3)
+          assertTrue(item.correctIndex in item.options.indices)
+        }
+      }
+      val ep1Prompt = CourseDiagnosticEngine.generateDiagnostic(GradeCourse.EP_1, lang).first().prompt
+      val eso4Prompt = CourseDiagnosticEngine.generateDiagnostic(GradeCourse.ESO_4, lang).first().prompt
+      assertNotEquals(ep1Prompt, eso4Prompt)
+    }
+  }
+
+  @Test
+  fun classroom_mi_aggregation_and_serialization_helpers_roundtrip() {
+    val p1 = IntelligenceProfile(
+      IntelligenceType.entries.associateWith { if (it == IntelligenceType.MUSICAL) 90 else 50 },
+    )
+    val p2 = IntelligenceProfile(
+      IntelligenceType.entries.associateWith { if (it == IntelligenceType.MUSICAL) 70 else 60 },
+    )
+    val avg = MultipleIntelligencesEngine.aggregateClassProfile(
+      listOf(
+        StudentMiInput("1", "A-01", "🦊", isCalibrated = true, profile = p1, avgMastery = 0.7),
+        StudentMiInput("2", "A-02", "🐼", isCalibrated = true, profile = p2, avgMastery = 0.8),
+        StudentMiInput("3", "A-03", "🦁", isCalibrated = false, profile = IntelligenceProfile.defaultBaseline(), avgMastery = 0.5),
+      ),
+    )
+    assertEquals(80, avg.scoreOf(IntelligenceType.MUSICAL))
+    assertEquals(55, avg.scoreOf(IntelligenceType.LINGUISTIC))
+
+    val flags = setOf(DuaSupportFlag.EASY_READ, DuaSupportFlag.AUDIO_TTS)
+    assertEquals(flags, DuaSupportFlag.parseCsv(DuaSupportFlag.toCsv(flags)))
+
+    val diag = CourseDiagnosticSummary(
+      course = GradeCourse.ESO_2,
+      totalQuestions = 4,
+      correctCount = 3,
+      masteryByCompetence = mapOf(
+        KeyCompetence.STEM to 100,
+        KeyCompetence.CCL to 100,
+        KeyCompetence.CD to 35,
+        KeyCompetence.CC to 100,
+      ),
+    )
+    val decodedDiag = CourseDiagnosticSummary.decode(diag.encode())
+    assertNotNull(decodedDiag)
+    assertEquals(GradeCourse.ESO_2, decodedDiag!!.course)
+    assertEquals(3, decodedDiag.correctCount)
+    assertEquals(35, decodedDiag.masteryByCompetence[KeyCompetence.CD])
+
+    val eval = ProjectEvaluationRecord(
+      id = "p1_s1",
+      projectId = "p1",
+      classroomId = "c1",
+      studentId = "s1",
+      criteriaLevels = mapOf(0 to 4, 1 to 2),
+      evidenceNote = "Buena exposición",
+      updatedAt = 123L,
+    )
+    assertEquals(75, eval.averagePercent())
+    assertEquals(mapOf(0 to 4, 1 to 2), ProjectEvaluationRecord.decodeLevels(ProjectEvaluationRecord.encodeLevels(eval.criteriaLevels)))
   }
 }

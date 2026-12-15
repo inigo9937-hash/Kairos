@@ -18,8 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Share
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.i18n.CurriculumStrings
 import com.example.domain.i18n.KairosStrings
 import com.example.domain.i18n.MultipleIntelligencesStrings
+import com.example.domain.i18n.TeacherSuiteStrings
 import com.example.domain.model.AppLang
 import com.example.domain.model.CurriculumSubject
 import com.example.domain.model.GradeCourse
@@ -78,13 +81,17 @@ fun TeacherProjectsTab(
   onToggleSubject: (CurriculumSubject) -> Unit,
   onRegenerateBlueprint: () -> Unit,
   onSaveProject: (TransversalProject) -> Unit,
+  onActivateProject: (String) -> Unit,
+  onSaveProjectEvaluation: (projectId: String, studentId: String, levels: Map<Int, Int>, note: String) -> Unit,
   onLoadProject: (TransversalProject) -> Unit,
   onDeleteProject: (String) -> Unit,
 ) {
   val cs = CurriculumStrings.ui(lang)
+  val ts = TeacherSuiteStrings.ui(lang)
   val context = LocalContext.current
   val classCode = state.activeClassroom?.code ?: "DEMO5B"
   val classroomCourse = state.activeClassroom?.let { GradeCourse.fromCode(it.gradeCourse) } ?: GradeCourse.EP_5
+  var evaluatingProject by remember { mutableStateOf<TransversalProject?>(null) }
 
   var titleText by remember(draftProject.id, draftProject.course, draftProject.axis, draftProject.subjects, lang) {
     mutableStateOf(draftProject.title)
@@ -525,11 +532,63 @@ fun TeacherProjectsTab(
                 Icon(Icons.Rounded.Delete, contentDescription = cs.deleteProject)
               }
             }
+            val evalCount = state.projectEvaluations.count { it.projectId == proj.id }
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              if (proj.isActiveForClass) {
+                Surface(shape = RoundedCornerShape(10.dp), color = MasteryHighBg) {
+                  Text(
+                    text = "✓ ${ts.activeProjectBadge}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MasteryHigh,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  )
+                }
+              }
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+              ) {
+                Text(
+                  text = ts.evaluatedCountLabel.format(evalCount),
+                  style = MaterialTheme.typography.labelMedium,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+              }
+            }
             Text(
               text = proj.drivingQuestion,
               style = MaterialTheme.typography.bodyMedium,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              if (!proj.isActiveForClass) {
+                Button(
+                  onClick = { onActivateProject(proj.id) },
+                  modifier = Modifier
+                    .defaultMinSize(minHeight = 44.dp)
+                    .testTag("activate_project_${proj.id}"),
+                ) {
+                  Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                  Spacer(Modifier.width(6.dp))
+                  Text(ts.activateProjectButton)
+                }
+              }
+              Button(
+                onClick = { evaluatingProject = proj },
+                modifier = Modifier
+                  .defaultMinSize(minHeight = 44.dp)
+                  .testTag("evaluate_project_${proj.id}"),
+              ) {
+                Icon(Icons.Rounded.FactCheck, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(ts.evaluateRubricButton)
+              }
               OutlinedButton(
                 onClick = { onLoadProject(proj) },
                 modifier = Modifier.defaultMinSize(minHeight = 44.dp),
@@ -556,6 +615,21 @@ fun TeacherProjectsTab(
     }
 
     item { Spacer(Modifier.height(20.dp)) }
+  }
+
+  val activeEvalProj = evaluatingProject
+  if (activeEvalProj != null) {
+    TeacherProjectRubricDialog(
+      lang = lang,
+      classCode = classCode,
+      project = activeEvalProj,
+      students = state.students,
+      evaluations = state.projectEvaluations,
+      onSaveEvaluation = { studentId, levels, note ->
+        onSaveProjectEvaluation(activeEvalProj.id, studentId, levels, note)
+      },
+      onDismiss = { evaluatingProject = null },
+    )
   }
 }
 

@@ -16,8 +16,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     LearningEventEntity::class,
     FamilyLinkEntity::class,
     TransversalProjectEntity::class,
+    ProjectEvaluationEntity::class,
   ],
-  version = 3,
+  version = 4,
   exportSchema = false,
 )
 abstract class KairosDatabase : RoomDatabase() {
@@ -70,6 +71,29 @@ abstract class KairosDatabase : RoomDatabase() {
       }
     }
 
+    private val MIGRATION_3_4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE students ADD COLUMN duaFlagsCsv TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE students ADD COLUMN courseDiagnosticSummary TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE transversal_projects ADD COLUMN isActiveForClass INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS project_evaluations (
+            id TEXT NOT NULL PRIMARY KEY,
+            projectId TEXT NOT NULL,
+            classroomId TEXT NOT NULL,
+            studentId TEXT NOT NULL,
+            criteriaLevelsCsv TEXT NOT NULL,
+            evidenceNote TEXT NOT NULL,
+            updatedAt INTEGER NOT NULL
+          )
+          """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_project_evaluations_projectId ON project_evaluations(projectId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_project_evaluations_classroomId ON project_evaluations(classroomId)")
+      }
+    }
+
     fun getInstance(context: Context): KairosDatabase {
       return INSTANCE ?: synchronized(this) {
         INSTANCE ?: Room.databaseBuilder(
@@ -77,7 +101,7 @@ abstract class KairosDatabase : RoomDatabase() {
           KairosDatabase::class.java,
           "kairos_edu.db",
         )
-          .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+          .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
           .fallbackToDestructiveMigration(dropAllTables = true)
           .build()
           .also { INSTANCE = it }

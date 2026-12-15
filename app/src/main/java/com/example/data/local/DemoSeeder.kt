@@ -4,12 +4,15 @@ import com.example.domain.engine.BktEngine
 import com.example.domain.engine.TransversalProjectEngine
 import com.example.domain.model.AppLang
 import com.example.domain.model.BadgeId
+import com.example.domain.model.CourseDiagnosticSummary
 import com.example.domain.model.CurriculumSubject
+import com.example.domain.model.DuaSupportFlag
 import com.example.domain.model.ErrorPattern
 import com.example.domain.model.GradeCourse
 import com.example.domain.model.IntelligenceProfile
 import com.example.domain.model.IntelligenceType
 import com.example.domain.model.InterestTopic
+import com.example.domain.model.KeyCompetence
 import com.example.domain.model.MoodState
 import com.example.domain.model.Pictogram
 import com.example.domain.model.PresentationFormat
@@ -125,6 +128,24 @@ object DemoSeeder {
         } else {
           ""
         },
+        duaFlagsCsv = when {
+          isBlocked -> DuaSupportFlag.toCsv(setOf(DuaSupportFlag.EASY_READ, DuaSupportFlag.VISUAL_SCAFFOLD))
+          isFatigued -> DuaSupportFlag.toCsv(setOf(DuaSupportFlag.FREQUENT_BREAKS, DuaSupportFlag.AUDIO_TTS))
+          else -> ""
+        },
+        courseDiagnosticSummary = if (num == 7) {
+          CourseDiagnosticSummary(
+            course = GradeCourse.EP_5,
+            totalQuestions = 4,
+            correctCount = 3,
+            masteryByCompetence = mapOf(
+              KeyCompetence.STEM to 75,
+              KeyCompetence.CCL to 100,
+              KeyCompetence.CD to 50,
+              KeyCompetence.CC to 100,
+            ),
+          ).encode()
+        } else "",
       )
 
       if (!isUncalibrated) {
@@ -194,7 +215,9 @@ object DemoSeeder {
       ),
     )
 
-    dao.upsertProject(defaultDemoProject().toEntity())
+    val demoProj = defaultDemoProject()
+    dao.upsertProject(demoProj.toEntity())
+    sampleEvaluations(now).forEach { dao.upsertProjectEvaluation(it) }
   }
 
   fun defaultDemoProject(): TransversalProject = TransversalProjectEngine.generateBlueprint(
@@ -208,7 +231,28 @@ object DemoSeeder {
     ),
     lang = AppLang.ES,
     nowMs = System.currentTimeMillis() - 3L * 86_400_000L,
-  ).copy(id = "proj_demo_ep5_eco")
+  ).copy(id = "proj_demo_ep5_eco", isActiveForClass = true)
+
+  fun sampleEvaluations(nowMs: Long = System.currentTimeMillis()): List<ProjectEvaluationEntity> = listOf(
+    ProjectEvaluationEntity(
+      id = "proj_demo_ep5_eco_stu_demo_07",
+      projectId = "proj_demo_ep5_eco",
+      classroomId = DEMO_CLASS_ID,
+      studentId = "stu_demo_07",
+      criteriaLevelsCsv = "0:3,1:4,2:3",
+      evidenceNote = "Aportó infografía visual sobre consumo de agua en el centro.",
+      updatedAt = nowMs - 86_400_000L,
+    ),
+    ProjectEvaluationEntity(
+      id = "proj_demo_ep5_eco_stu_demo_06",
+      projectId = "proj_demo_ep5_eco",
+      classroomId = DEMO_CLASS_ID,
+      studentId = "stu_demo_06",
+      criteriaLevelsCsv = "0:2,1:2,2:3",
+      evidenceNote = "Necesita apoyo visual pautado en tablas; muy implicado en maqueta.",
+      updatedAt = nowMs - 86_400_000L,
+    ),
+  )
 
   private fun TransversalProject.toEntity(): TransversalProjectEntity = TransversalProjectEntity(
     id = id,
@@ -232,6 +276,7 @@ object DemoSeeder {
     miRolesText = miTeamRoles.entries.joinToString("\n") { "${it.key.code}::${it.value}" },
     evaluationInstruments = evaluationInstruments,
     createdAt = createdAt,
+    isActiveForClass = isActiveForClass,
   )
 
   fun seededProfileForStudent(studentNumber: Int): IntelligenceProfile {

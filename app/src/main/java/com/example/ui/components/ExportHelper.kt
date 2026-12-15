@@ -178,6 +178,53 @@ object ExportHelper {
     """.trimIndent()
   }
 
+  fun projectEvaluationsToHtml(
+    classCode: String,
+    project: com.example.domain.model.TransversalProject,
+    students: List<StudentEntity>,
+    evaluations: List<com.example.domain.model.ProjectEvaluationRecord>,
+    lang: AppLang,
+  ): String {
+    val ts = com.example.domain.i18n.TeacherSuiteStrings.ui(lang)
+    val evalMap = evaluations.filter { it.projectId == project.id }.associateBy { it.studentId }
+    val rows = students.mapNotNull { st ->
+      val rec = evalMap[st.id] ?: return@mapNotNull null
+      val criteriaSummary = project.evaluationCriteria.mapIndexed { idx, _ ->
+        val lvl = rec.criteriaLevels[idx] ?: 0
+        "C${idx + 1}: ${if (lvl > 0) "$lvl/4" else "—"}"
+      }.joinToString(" · ")
+      """
+      <tr>
+        <td style="padding:8px;border-bottom:1px solid #d4cec0;"><strong>${st.avatar} ${st.studentCode}</strong></td>
+        <td style="padding:8px;border-bottom:1px solid #d4cec0;">${escapeHtml(criteriaSummary)}</td>
+        <td style="padding:8px;border-bottom:1px solid #d4cec0;font-weight:700;color:#294cc0;">${rec.averagePercent()}%</td>
+        <td style="padding:8px;border-bottom:1px solid #d4cec0;">${escapeHtml(rec.evidenceNote)}</td>
+      </tr>
+      """.trimIndent()
+    }.joinToString("")
+    return """
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8"><title>${escapeHtml(ts.rubricDialogTitle)}</title></head>
+      <body style="font-family:sans-serif;background:#faf8f3;color:#1a1e2b;padding:24px;">
+        <h1 style="color:#294cc0;margin-bottom:4px;">KAIROS EDU · $classCode · ${escapeHtml(ts.rubricDialogTitle)}</h1>
+        <h2 style="margin-top:0;color:#555d70;">${escapeHtml(project.title)}</h2>
+        <table style="width:100%;border-collapse:collapse;background:#fff;">
+          <thead>
+            <tr style="background:#f1ede3;text-align:left;">
+              <th style="padding:8px;">Alumno</th>
+              <th style="padding:8px;">Criterios</th>
+              <th style="padding:8px;">Logro</th>
+              <th style="padding:8px;">Evidencia</th>
+            </tr>
+          </thead>
+          <tbody>$rows</tbody>
+        </table>
+      </body>
+      </html>
+    """.trimIndent()
+  }
+
   fun printHtmlDocument(context: Context, jobName: String, html: String) {
     val webView = WebView(context)
     webView.webViewClient = object : WebViewClient() {

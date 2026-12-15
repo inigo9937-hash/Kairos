@@ -74,10 +74,12 @@ import com.example.domain.i18n.CurriculumStrings
 import com.example.domain.i18n.ExerciseContentStrings
 import com.example.domain.i18n.KairosStrings
 import com.example.domain.i18n.MultipleIntelligencesStrings
+import com.example.domain.i18n.TeacherSuiteStrings
 import com.example.domain.model.AlertSeverity
 import com.example.domain.model.AppLang
 import com.example.domain.model.CurriculumSubject
 import com.example.domain.model.DuaLevel
+import com.example.domain.model.DuaSupportFlag
 import com.example.domain.model.DuaWorksheet
 import com.example.domain.model.GradeCourse
 import com.example.domain.model.IntelligenceProfile
@@ -87,6 +89,7 @@ import com.example.domain.model.TransversalAxis
 import com.example.domain.model.TransversalProject
 import com.example.ui.components.ExportHelper
 import com.example.ui.components.FractionVisualCard
+import com.example.ui.components.MultipleIntelligencesProfileCard
 import com.example.ui.theme.MasteryHigh
 import com.example.ui.theme.MasteryHighBg
 import com.example.ui.theme.MasteryLow
@@ -136,6 +139,8 @@ fun TeacherDashboardScreen(
   onToggleProjectSubject: (CurriculumSubject) -> Unit,
   onRegenerateProjectDraft: () -> Unit,
   onSaveProject: (TransversalProject) -> Unit,
+  onActivateProject: (String) -> Unit,
+  onSaveProjectEvaluation: (projectId: String, studentId: String, levels: Map<Int, Int>, note: String) -> Unit,
   onLoadProject: (TransversalProject) -> Unit,
   onDeleteProject: (String) -> Unit,
   onExportCsv: suspend () -> String,
@@ -303,6 +308,8 @@ fun TeacherDashboardScreen(
               onToggleSubject = onToggleProjectSubject,
               onRegenerateBlueprint = onRegenerateProjectDraft,
               onSaveProject = onSaveProject,
+              onActivateProject = onActivateProject,
+              onSaveProjectEvaluation = onSaveProjectEvaluation,
               onLoadProject = onLoadProject,
               onDeleteProject = onDeleteProject,
             )
@@ -393,6 +400,10 @@ private fun HeatmapTab(
   onOpenStudentDetail: (String) -> Unit,
 ) {
   val s = KairosStrings.ui(lang)
+  val ts = TeacherSuiteStrings.ui(lang)
+  val calibratedCount = state.students.count { it.isCalibrated }
+  var showClassRadar by remember { mutableStateOf(false) }
+
   LazyColumn(
     modifier = Modifier
       .fillMaxSize()
@@ -400,6 +411,63 @@ private fun HeatmapTab(
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     item {
+      // Classroom Intelligence Radiography Card
+      Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable { showClassRadar = !showClassRadar }
+          .testTag("class_radiography_card"),
+      ) {
+        Column(
+          modifier = Modifier.padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = ts.classRadiographyTitle,
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.surface,
+            ) {
+              Text(
+                text = ts.calibratedCountLabel.format(calibratedCount, state.students.size),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
+          val top2 = state.classAverageMiProfile.topStrengths(2)
+          val growth = state.classAverageMiProfile.growthTargets(1).firstOrNull()
+          Text(
+            text = buildString {
+              append(top2.joinToString(" · ") { "${it.emoji} ${MultipleIntelligencesStrings.intelligenceName(it, lang)} (${state.classAverageMiProfile.scoreOf(it)})" })
+              if (growth != null) {
+                append("  |  🌱 ${MultipleIntelligencesStrings.intelligenceName(growth, lang)} (${state.classAverageMiProfile.scoreOf(growth)})")
+              }
+            },
+            style = MaterialTheme.typography.bodySmall,
+          )
+          if (showClassRadar) {
+            MultipleIntelligencesProfileCard(
+              profile = state.classAverageMiProfile,
+              lang = lang,
+              compact = true,
+            )
+          }
+        }
+      }
+      Spacer(Modifier.height(10.dp))
       // Legend + header row
       FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -511,9 +579,13 @@ private fun HeatmapStudentRow(
       } else {
         ""
       }
+      val duaEmojis = DuaSupportFlag.parseCsv(student.duaFlagsCsv).joinToString("") { it.emoji }
       Text(
-        text = if (dominantEmoji.isNotEmpty()) "${student.avatar} ${student.studentCode} $dominantEmoji"
-        else "${student.avatar} ${student.studentCode}",
+        text = buildString {
+          append(student.avatar).append(" ").append(student.studentCode)
+          if (dominantEmoji.isNotEmpty()) append(" ").append(dominantEmoji)
+          if (duaEmojis.isNotEmpty()) append(" ").append(duaEmojis)
+        },
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.weight(1.2f),

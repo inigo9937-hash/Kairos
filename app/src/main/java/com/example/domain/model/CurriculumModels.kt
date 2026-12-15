@@ -270,4 +270,99 @@ data class TransversalProject(
   val miTeamRoles: Map<IntelligenceType, String>,
   val evaluationInstruments: String,
   val createdAt: Long,
+  val isActiveForClass: Boolean = false,
 )
+
+enum class DuaSupportFlag(val code: String, val emoji: String) {
+  EASY_READ("easy_read", "📖"),
+  VISUAL_SCAFFOLD("visual_scaffold", "🖼️"),
+  FREQUENT_BREAKS("frequent_breaks", "🧘"),
+  AUDIO_TTS("audio_tts", "🔊"),
+  ENRICHMENT("enrichment", "🚀");
+
+  companion object {
+    fun fromCode(code: String): DuaSupportFlag? =
+      entries.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) }
+
+    fun parseCsv(csv: String): Set<DuaSupportFlag> {
+      if (csv.isBlank()) return emptySet()
+      return csv.split(",").mapNotNull { fromCode(it) }.toSet()
+    }
+
+    fun toCsv(flags: Set<DuaSupportFlag>): String = flags.joinToString(",") { it.code }
+  }
+}
+
+data class CourseDiagnosticItem(
+  val id: String,
+  val course: GradeCourse,
+  val competence: KeyCompetence,
+  val prompt: String,
+  val options: List<String>,
+  val correctIndex: Int,
+)
+
+data class CourseDiagnosticSummary(
+  val course: GradeCourse,
+  val totalQuestions: Int,
+  val correctCount: Int,
+  val masteryByCompetence: Map<KeyCompetence, Int>,
+) {
+  fun encode(): String {
+    val compPart = masteryByCompetence.entries.joinToString(",") { "${it.key.code}:${it.value}" }
+    return "${course.code}|$correctCount/$totalQuestions|$compPart"
+  }
+
+  companion object {
+    fun decode(raw: String): CourseDiagnosticSummary? {
+      if (raw.isBlank()) return null
+      val parts = raw.split("|")
+      if (parts.size < 3) return null
+      val course = GradeCourse.fromCode(parts[0])
+      val counts = parts[1].split("/")
+      val correct = counts.getOrNull(0)?.toIntOrNull() ?: 0
+      val total = counts.getOrNull(1)?.toIntOrNull() ?: 4
+      val map = linkedMapOf<KeyCompetence, Int>()
+      parts[2].split(",").forEach { entry ->
+        val kv = entry.split(":")
+        val kc = kv.getOrNull(0)?.let { KeyCompetence.fromCode(it) }
+        val score = kv.getOrNull(1)?.toIntOrNull()
+        if (kc != null && score != null) map[kc] = score
+      }
+      return CourseDiagnosticSummary(course, total, correct, map)
+    }
+  }
+}
+
+data class ProjectEvaluationRecord(
+  val id: String,
+  val projectId: String,
+  val classroomId: String,
+  val studentId: String,
+  val criteriaLevels: Map<Int, Int>, // criterion index -> level 1..4
+  val evidenceNote: String,
+  val updatedAt: Long,
+) {
+  fun averagePercent(): Int {
+    if (criteriaLevels.isEmpty()) return 0
+    val avg = criteriaLevels.values.average()
+    return ((avg / 4.0) * 100.0).toInt().coerceIn(0, 100)
+  }
+
+  companion object {
+    fun encodeLevels(map: Map<Int, Int>): String =
+      map.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value.coerceIn(1, 4)}" }
+
+    fun decodeLevels(csv: String): Map<Int, Int> {
+      if (csv.isBlank()) return emptyMap()
+      val out = linkedMapOf<Int, Int>()
+      csv.split(",").forEach { entry ->
+        val kv = entry.split(":")
+        val idx = kv.getOrNull(0)?.toIntOrNull()
+        val lvl = kv.getOrNull(1)?.toIntOrNull()
+        if (idx != null && lvl != null) out[idx] = lvl.coerceIn(1, 4)
+      }
+      return out
+    }
+  }
+}

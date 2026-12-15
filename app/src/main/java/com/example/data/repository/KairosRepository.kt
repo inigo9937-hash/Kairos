@@ -7,6 +7,7 @@ import com.example.data.local.KairosDao
 import com.example.data.local.LearningEventEntity
 import com.example.data.local.MasteryEntity
 import com.example.data.local.PasswordHasher
+import com.example.data.local.ProjectEvaluationEntity
 import com.example.data.local.StudentEntity
 import com.example.data.local.TeacherEntity
 import com.example.data.local.TransversalProjectEntity
@@ -16,7 +17,9 @@ import com.example.domain.engine.MultipleIntelligencesEngine
 import com.example.domain.i18n.ExerciseContentStrings
 import com.example.domain.model.AppLang
 import com.example.domain.model.BadgeId
+import com.example.domain.model.CourseDiagnosticSummary
 import com.example.domain.model.CurriculumSubject
+import com.example.domain.model.DuaSupportFlag
 import com.example.domain.model.ErrorPattern
 import com.example.domain.model.FamilySummary
 import com.example.domain.model.GradeCourse
@@ -27,6 +30,7 @@ import com.example.domain.model.KeyCompetence
 import com.example.domain.model.MoodState
 import com.example.domain.model.Pictogram
 import com.example.domain.model.PresentationFormat
+import com.example.domain.model.ProjectEvaluationRecord
 import com.example.domain.model.SkillId
 import com.example.domain.model.StudentMasterySnapshot
 import com.example.domain.model.TransversalAxis
@@ -54,12 +58,20 @@ class KairosRepository(private val dao: KairosDao) {
     ) {
       saveTransversalProject(DemoSeeder.defaultDemoProject())
     }
+    if (dao.findClassroomById(DemoSeeder.DEMO_CLASS_ID) != null &&
+      dao.countClassroomProjectEvaluations(DemoSeeder.DEMO_CLASS_ID) == 0
+    ) {
+      DemoSeeder.sampleEvaluations().forEach { dao.upsertProjectEvaluation(it) }
+    }
   }
 
   fun observeClassrooms(): Flow<List<ClassroomEntity>> = dao.observeClassrooms()
 
   fun observeClassroomProjects(classroomId: String): Flow<List<TransversalProject>> =
     dao.observeClassroomProjects(classroomId).map { list -> list.map { it.toDomain() } }
+
+  fun observeClassroomProjectEvaluations(classroomId: String): Flow<List<ProjectEvaluationRecord>> =
+    dao.observeClassroomProjectEvaluations(classroomId).map { list -> list.map { it.toDomain() } }
 
   fun observeStudents(classroomId: String): Flow<List<StudentEntity>> =
     dao.observeStudentsInClassroom(classroomId)
@@ -147,6 +159,63 @@ class KairosRepository(private val dao: KairosDao) {
       teacherAnchorIntelligence = anchorIntelligence?.code.orEmpty(),
       teacherTargetIntelligence = targetIntelligence?.code.orEmpty(),
       teacherAdaptationNote = adaptationNote.trim(),
+      updatedAt = System.currentTimeMillis(),
+    )
+    dao.updateStudent(updated)
+    return updated
+  }
+
+  suspend fun updateStudentDuaAndObservedMi(
+    studentId: String,
+    duaFlags: Set<DuaSupportFlag>,
+    observedMiScores: Map<IntelligenceType, Int>,
+  ): StudentEntity? {
+    val student = dao.getStudentById(studentId) ?: return null
+    val newProfile = IntelligenceProfile(
+      IntelligenceType.entries.associateWith { (observedMiScores[it] ?: 50).coerceIn(10, 100) },
+    )
+    val updated = student.copy(
+      duaFlagsCsv = DuaSupportFlag.toCsv(duaFlags),
+      miScoresCsv = newProfile.toCsv(),
+      updatedAt = System.currentTimeMillis(),
+    )
+    dao.updateStudent(updated)
+    return updated
+  }
+
+  suspend fun rotateStudentPin(studentId: String): StudentEntity? {
+    val student = dao.getStudentById(studentId) ?: return null
+    val allPics = Pictogram.entries.shuffled()
+    val newPin = allPics.take(3).joinToString(",") { it.code }
+    val updated = student.copy(
+      pinCodesCsv = newPin,
+      updatedAt = System.currentTimeMillis(),
+    )
+    dao.updateStudent(updated)
+    return updated
+  }
+
+  suspend fun saveCourseDiagnosticSummary(
+    studentId: String,
+    summary: CourseDiagnosticSummary,
+  ): StudentEntity? {
+    val student = dao.getStudentById(studentId) ?: return null
+    val updated = student.copy(
+      courseDiagnosticSummary = summary.encode(),
+      effortPoints = student.effortPoints + 15,
+      updatedAt = System.currentTimeMillis(),
+    )
+    dao.updateStudent(updated)
+    return updated
+  }
+
+  suspend fun awardProjectPhaseBonus(studentId: String): StudentEntity? {
+    val student = dao.getStudentById(studentId) ?: return null
+    val existing = parseBadges(student.badgesCsv)
+    val nextBadges = if (BadgeId.TEAM_PLAYER !in existing) existing + BadgeId.TEAM_PLAYER else existing
+    val updated = student.copy(
+      effortPoints = student.effortPoints + 10,
+      badgesCsv = nextBadges.joinToString(",") { it.code },
       updatedAt = System.currentTimeMillis(),
     )
     dao.updateStudent(updated)
@@ -448,10 +517,32 @@ class KairosRepository(private val dao: KairosDao) {
 
   suspend fun saveTransversalProject(project: TransversalProject) {
     dao.upsertProject(project.toEntity())
+    if (project.isActiveForClass) {
+      dao.setActiveProjectForClassroom(project.classroomId, project.id)
+    }
+  }
+
+  suspend fun activateProjectForClassroom(classroomId: String, projectId: String) {
+    dao.setActiveProjectForClassroom(classroomId, projectId)
   }
 
   suspend fun deleteTransversalProject(projectId: String) {
+    dao.deleteEvaluationsForProject(projectId)
     dao.deleteProject(projectId)
+  }
+
+  suspend fun saveProjectEvaluation(record: ProjectEvaluationRecord) {
+    dao.upsertProjectEvaluation(
+      ProjectEvaluationEntity(
+        id = "${record.projectId}_${record.studentId}",
+        projectId = record.projectId,
+        classroomId = record.classroomId,
+        studentId = record.studentId,
+        criteriaLevelsCsv = ProjectEvaluationRecord.encodeLevels(record.criteriaLevels),
+        evidenceNote = record.evidenceNote.trim(),
+        updatedAt = System.currentTimeMillis(),
+      ),
+    )
   }
 
   suspend fun addStudentToClassroom(classroomId: String): StudentEntity {
@@ -546,6 +637,7 @@ class KairosRepository(private val dao: KairosDao) {
     dao.deleteStudentMastery(studentId)
     dao.deleteStudentEvents(studentId)
     dao.deleteStudentFamilyLinks(studentId)
+    dao.deleteStudentProjectEvaluations(studentId)
     dao.updateStudent(
       student.copy(
         isCalibrated = false,
@@ -559,6 +651,8 @@ class KairosRepository(private val dao: KairosDao) {
         teacherAnchorIntelligence = "",
         teacherTargetIntelligence = "",
         teacherAdaptationNote = "",
+        duaFlagsCsv = "",
+        courseDiagnosticSummary = "",
         updatedAt = System.currentTimeMillis(),
       ),
     )
@@ -618,6 +712,17 @@ class KairosRepository(private val dao: KairosDao) {
     miRolesText = miTeamRoles.entries.joinToString("\n") { "${it.key.code}::${it.value}" },
     evaluationInstruments = evaluationInstruments,
     createdAt = createdAt,
+    isActiveForClass = isActiveForClass,
+  )
+
+  private fun ProjectEvaluationEntity.toDomain(): ProjectEvaluationRecord = ProjectEvaluationRecord(
+    id = id,
+    projectId = projectId,
+    classroomId = classroomId,
+    studentId = studentId,
+    criteriaLevels = ProjectEvaluationRecord.decodeLevels(criteriaLevelsCsv),
+    evidenceNote = evidenceNote,
+    updatedAt = updatedAt,
   )
 
   private fun TransversalProjectEntity.toDomain(): TransversalProject {
@@ -652,6 +757,7 @@ class KairosRepository(private val dao: KairosDao) {
       miTeamRoles = roles,
       evaluationInstruments = evaluationInstruments,
       createdAt = createdAt,
+      isActiveForClass = isActiveForClass,
     )
   }
 }

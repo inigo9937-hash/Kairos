@@ -15,6 +15,7 @@ import com.example.data.repository.KairosRepository
 import com.example.domain.engine.AdaptiveEngine
 import com.example.domain.engine.AnalyticsEngine
 import com.example.domain.engine.BktEngine
+import com.example.domain.engine.CourseDiagnosticEngine
 import com.example.domain.engine.CurriculumCatalog
 import com.example.domain.engine.FractionGenerator
 import com.example.domain.engine.MultipleIntelligencesEngine
@@ -27,8 +28,11 @@ import com.example.domain.model.AdaptationReason
 import com.example.domain.model.AppLang
 import com.example.domain.model.BadgeId
 import com.example.domain.model.ComplementaryGroup
+import com.example.domain.model.CourseDiagnosticItem
+import com.example.domain.model.CourseDiagnosticSummary
 import com.example.domain.model.CurriculumSubject
 import com.example.domain.model.DuaLevel
+import com.example.domain.model.DuaSupportFlag
 import com.example.domain.model.DuaWorksheet
 import com.example.domain.model.ErrorPattern
 import com.example.domain.model.ErrorPatternCount
@@ -38,8 +42,10 @@ import com.example.domain.model.GradeCourse
 import com.example.domain.model.IntelligenceProfile
 import com.example.domain.model.IntelligenceType
 import com.example.domain.model.InterestTopic
+import com.example.domain.model.KeyCompetence
 import com.example.domain.model.MoodState
 import com.example.domain.model.PresentationFormat
+import com.example.domain.model.ProjectEvaluationRecord
 import com.example.domain.model.SkillId
 import com.example.domain.model.StudentAlert
 import com.example.domain.model.SuggestedGroup
@@ -85,9 +91,19 @@ data class TeacherClassroomState(
   val alerts: List<StudentAlert> = emptyList(),
   val groups: List<SuggestedGroup> = emptyList(),
   val complementaryGroups: List<ComplementaryGroup> = emptyList(),
+  val classAverageMiProfile: IntelligenceProfile = IntelligenceProfile.defaultBaseline(),
   val frequentErrors: List<ErrorPatternCount> = emptyList(),
   val events: List<LearningEventEntity> = emptyList(),
   val savedProjects: List<TransversalProject> = emptyList(),
+  val projectEvaluations: List<ProjectEvaluationRecord> = emptyList(),
+)
+
+data class StudentMissionState(
+  val classroomCourse: GradeCourse = GradeCourse.EP_5,
+  val activeProject: TransversalProject? = null,
+  val assignedTeam: ComplementaryGroup? = null,
+  val personalRole: String = "",
+  val diagnosticItems: List<CourseDiagnosticItem> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -181,7 +197,8 @@ class KairosViewModel(
         repository.observeClassroomMastery(active.id),
         repository.observeClassroomEvents(active.id),
         repository.observeClassroomProjects(active.id),
-      ) { students, masteryRows, events, savedProjects ->
+        repository.observeClassroomProjectEvaluations(active.id),
+      ) { students, masteryRows, events, savedProjects, projectEvaluations ->
         val masteryMap = masteryRows.groupBy { it.studentId }
           .mapValues { (_, rows) -> rows.associateBy { SkillId.fromCode(it.skillCode) } }
 
@@ -232,13 +249,62 @@ class KairosViewModel(
             focusSkill = cfg.teamSkill,
             lang = cfg.lang,
           ),
+          classAverageMiProfile = MultipleIntelligencesEngine.aggregateClassProfile(miInputs),
           frequentErrors = AnalyticsEngine.aggregateErrorPatterns(patterns),
           events = events,
           savedProjects = savedProjects,
+          projectEvaluations = projectEvaluations,
         )
       }
     }
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TeacherClassroomState())
+
+  val studentMissionState: StateFlow<StudentMissionState?> = combine(
+    _studyState.map { it.student },
+    classrooms,
+    lang,
+  ) { student, allClassrooms, activeLang ->
+    Triple(student, allClassrooms, activeLang)
+  }.flatMapLatest { (student, allClassrooms, activeLang) ->
+    if (student == null) {
+      flowOf(null)
+    } else {
+      val cls = allClassrooms.firstOrNull { it.id == student.classroomId }
+      val course = cls?.let { GradeCourse.fromCode(it.gradeCourse) } ?: GradeCourse.EP_5
+      combine(
+        repository.observeClassroomProjects(student.classroomId),
+        repository.observeStudents(student.classroomId),
+      ) { projects, peers ->
+        val activeProj = projects.firstOrNull { it.isActiveForClass } ?: projects.firstOrNull()
+        val miInputs = peers.map { st ->
+          StudentMiInput(
+            studentId = st.id,
+            studentCode = st.studentCode,
+            avatar = st.avatar,
+            isCalibrated = st.isCalibrated,
+            profile = IntelligenceProfile.fromCsv(st.miScoresCsv),
+            avgMastery = 0.6,
+          )
+        }
+        val teams = MultipleIntelligencesEngine.suggestComplementaryGroups(
+          students = miInputs,
+          teamSize = 4,
+          focusSkill = SkillId.F2_EQUIVALENT,
+          lang = activeLang,
+        )
+        val myTeam = teams.firstOrNull { grp -> grp.members.any { it.studentId == student.id } }
+        val myDom = IntelligenceProfile.fromCsv(student.miScoresCsv).dominant
+        val personalRole = activeProj?.miTeamRoles?.get(myDom).orEmpty()
+        StudentMissionState(
+          classroomCourse = course,
+          activeProject = activeProj,
+          assignedTeam = myTeam,
+          personalRole = personalRole,
+          diagnosticItems = CourseDiagnosticEngine.generateDiagnostic(course, activeLang),
+        )
+      }
+    }
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
   val selectedStudentDetail: StateFlow<StudentEntity?> = _selectedStudentIdForDetail
     .flatMapLatest { id -> if (id == null) flowOf(null) else repository.observeStudent(id) }
@@ -753,9 +819,87 @@ class KairosViewModel(
     }
   }
 
+  fun activateProjectForClassroom(projectId: String) {
+    val classroomId = teacherClassroomState.value.activeClassroom?.id ?: return
+    viewModelScope.launch {
+      repository.activateProjectForClassroom(classroomId, projectId)
+    }
+  }
+
   fun deleteTransversalProject(projectId: String) {
     viewModelScope.launch {
       repository.deleteTransversalProject(projectId)
+    }
+  }
+
+  fun saveProjectEvaluation(
+    projectId: String,
+    studentId: String,
+    criteriaLevels: Map<Int, Int>,
+    evidenceNote: String,
+  ) {
+    val classroomId = teacherClassroomState.value.activeClassroom?.id ?: return
+    viewModelScope.launch {
+      repository.saveProjectEvaluation(
+        ProjectEvaluationRecord(
+          id = "${projectId}_$studentId",
+          projectId = projectId,
+          classroomId = classroomId,
+          studentId = studentId,
+          criteriaLevels = criteriaLevels,
+          evidenceNote = evidenceNote,
+          updatedAt = System.currentTimeMillis(),
+        ),
+      )
+    }
+  }
+
+  fun updateStudentDuaAndObservedMi(
+    studentId: String,
+    duaFlags: Set<DuaSupportFlag>,
+    observedMiScores: Map<IntelligenceType, Int>,
+  ) {
+    viewModelScope.launch {
+      repository.updateStudentDuaAndObservedMi(studentId, duaFlags, observedMiScores)
+    }
+  }
+
+  fun rotateStudentPin(studentId: String) {
+    viewModelScope.launch {
+      repository.rotateStudentPin(studentId)
+    }
+  }
+
+  fun submitCourseDiagnostic(answers: Map<String, Int>) {
+    val student = _studyState.value.student ?: return
+    val mission = studentMissionState.value ?: return
+    val items = mission.diagnosticItems
+    if (items.isEmpty()) return
+    var correct = 0
+    val byComp = linkedMapOf<KeyCompetence, Int>()
+    items.forEach { item ->
+      val picked = answers[item.id]
+      val ok = picked == item.correctIndex
+      if (ok) correct++
+      byComp[item.competence] = if (ok) 100 else 35
+    }
+    val summary = CourseDiagnosticSummary(
+      course = mission.classroomCourse,
+      totalQuestions = items.size,
+      correctCount = correct,
+      masteryByCompetence = byComp,
+    )
+    viewModelScope.launch {
+      val updated = repository.saveCourseDiagnosticSummary(student.id, summary) ?: return@launch
+      _studyState.update { it.copy(student = updated) }
+    }
+  }
+
+  fun completeStudentProjectPhaseBonus() {
+    val student = _studyState.value.student ?: return
+    viewModelScope.launch {
+      val updated = repository.awardProjectPhaseBonus(student.id) ?: return@launch
+      _studyState.update { it.copy(student = updated) }
     }
   }
 

@@ -63,8 +63,10 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.i18n.KairosStrings
 import com.example.domain.i18n.MultipleIntelligencesStrings
+import com.example.domain.i18n.TeacherSuiteStrings
 import com.example.domain.model.AppLang
 import com.example.domain.model.BadgeId
+import com.example.domain.model.DuaSupportFlag
 import com.example.domain.model.IntelligenceProfile
 import com.example.domain.model.IntelligenceType
 import com.example.domain.model.MoodState
@@ -76,6 +78,7 @@ import com.example.ui.theme.MasteryHigh
 import com.example.ui.theme.MasteryHighBg
 import com.example.ui.theme.MasteryMid
 import com.example.ui.theme.MasteryMidBg
+import com.example.ui.viewmodel.StudentMissionState
 import com.example.ui.viewmodel.StudyUiState
 import kotlinx.coroutines.delay
 
@@ -93,13 +96,19 @@ fun StudentStudyScreen(
   onSetMood: (MoodState) -> Unit,
   onTriggerBreak: () -> Unit,
   onFinishBreak: () -> Unit,
+  missionState: StudentMissionState? = null,
+  onSubmitCourseDiagnostic: (Map<String, Int>) -> Unit = {},
+  onCompleteProjectPhaseBonus: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val s = KairosStrings.ui(lang)
   val mi = MultipleIntelligencesStrings.ui(lang)
+  val ts = TeacherSuiteStrings.ui(lang)
   val tts = rememberKairosTts()
   var showBadgesDialog by remember { mutableStateOf(false) }
   var showMiProfileDialog by remember { mutableStateOf(false) }
+  var showProjectMissionDialog by remember { mutableStateOf(false) }
+  var showCourseDiagnosticDialog by remember { mutableStateOf(false) }
 
   val student = state.student
   val exercise = state.currentExercise
@@ -201,6 +210,41 @@ fun StudentStudyScreen(
                   tint = MaterialTheme.colorScheme.tertiary,
                 )
               }
+            }
+          }
+        }
+      }
+
+      if (!state.isCalibrationMode && student != null) {
+        val activeDuaFlags = DuaSupportFlag.parseCsv(student.duaFlagsCsv)
+        if (missionState != null || activeDuaFlags.isNotEmpty()) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            if (missionState != null) {
+              AssistChip(
+                onClick = { showProjectMissionDialog = true },
+                label = { Text("🧩 ${ts.studentProjectChip}") },
+                modifier = Modifier
+                  .defaultMinSize(minHeight = 48.dp)
+                  .testTag("student_project_button"),
+              )
+              AssistChip(
+                onClick = { showCourseDiagnosticDialog = true },
+                label = { Text("📝 ${ts.courseDiagnosticButton}") },
+                modifier = Modifier
+                  .defaultMinSize(minHeight = 48.dp)
+                  .testTag("course_diagnostic_button"),
+              )
+            }
+            activeDuaFlags.forEach { flag ->
+              AssistChip(
+                onClick = {},
+                label = { Text("${flag.emoji} ${TeacherSuiteStrings.duaFlagLabel(flag, lang)}") },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+              )
             }
           }
         }
@@ -612,6 +656,26 @@ fun StudentStudyScreen(
       confirmButton = {
         TextButton(onClick = { showMiProfileDialog = false }) { Text(s.close) }
       },
+    )
+  }
+
+  if (showProjectMissionDialog && student != null && missionState != null) {
+    StudentProjectMissionDialog(
+      lang = lang,
+      missionState = missionState,
+      student = student,
+      onCompletePhaseBonus = onCompleteProjectPhaseBonus,
+      onDismiss = { showProjectMissionDialog = false },
+    )
+  }
+
+  if (showCourseDiagnosticDialog && student != null && missionState != null) {
+    StudentCourseDiagnosticDialog(
+      lang = lang,
+      missionState = missionState,
+      student = student,
+      onSubmitDiagnostic = onSubmitCourseDiagnostic,
+      onDismiss = { showCourseDiagnosticDialog = false },
     )
   }
 }

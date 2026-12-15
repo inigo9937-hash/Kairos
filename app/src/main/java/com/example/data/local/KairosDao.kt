@@ -94,7 +94,7 @@ interface KairosDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertFamilyLink(link: FamilyLinkEntity)
 
-  @Query("SELECT * FROM transversal_projects WHERE classroomId = :classroomId ORDER BY createdAt DESC")
+  @Query("SELECT * FROM transversal_projects WHERE classroomId = :classroomId ORDER BY isActiveForClass DESC, createdAt DESC")
   fun observeClassroomProjects(classroomId: String): Flow<List<TransversalProjectEntity>>
 
   @Query("SELECT COUNT(*) FROM transversal_projects WHERE classroomId = :classroomId")
@@ -103,8 +103,23 @@ interface KairosDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertProject(project: TransversalProjectEntity)
 
+  @Query("UPDATE transversal_projects SET isActiveForClass = CASE WHEN id = :projectId THEN 1 ELSE 0 END WHERE classroomId = :classroomId")
+  suspend fun setActiveProjectForClassroom(classroomId: String, projectId: String)
+
   @Query("DELETE FROM transversal_projects WHERE id = :projectId")
   suspend fun deleteProject(projectId: String)
+
+  @Query("SELECT * FROM project_evaluations WHERE classroomId = :classroomId")
+  fun observeClassroomProjectEvaluations(classroomId: String): Flow<List<ProjectEvaluationEntity>>
+
+  @Query("SELECT COUNT(*) FROM project_evaluations WHERE classroomId = :classroomId")
+  suspend fun countClassroomProjectEvaluations(classroomId: String): Int
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertProjectEvaluation(evaluation: ProjectEvaluationEntity)
+
+  @Query("DELETE FROM project_evaluations WHERE projectId = :projectId")
+  suspend fun deleteEvaluationsForProject(projectId: String)
 
   // RGPD Art. 17: Right to erasure for a student's personal learning trace
   @Query("DELETE FROM mastery WHERE studentId = :studentId")
@@ -115,4 +130,7 @@ interface KairosDao {
 
   @Query("DELETE FROM family_links WHERE studentId = :studentId")
   suspend fun deleteStudentFamilyLinks(studentId: String)
+
+  @Query("DELETE FROM project_evaluations WHERE studentId = :studentId")
+  suspend fun deleteStudentProjectEvaluations(studentId: String)
 }

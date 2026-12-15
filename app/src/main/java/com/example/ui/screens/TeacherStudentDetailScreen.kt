@@ -52,18 +52,31 @@ import com.example.data.local.LearningEventEntity
 import com.example.data.local.MasteryEntity
 import com.example.data.local.StudentEntity
 import com.example.domain.engine.BktEngine
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.LockReset
+import androidx.compose.material.icons.rounded.Psychology
+import com.example.domain.i18n.CurriculumStrings
 import com.example.domain.i18n.KairosStrings
 import com.example.domain.i18n.MultipleIntelligencesStrings
+import com.example.domain.i18n.TeacherSuiteStrings
 import com.example.domain.model.AppLang
+import com.example.domain.model.CourseDiagnosticSummary
+import com.example.domain.model.DuaSupportFlag
 import com.example.domain.model.IntelligenceProfile
 import com.example.domain.model.IntelligenceType
 import com.example.domain.model.MoodState
+import com.example.domain.model.Pictogram
 import com.example.domain.model.SkillId
 import com.example.ui.components.ExportHelper
 import com.example.ui.components.MultipleIntelligencesProfileCard
 import com.example.ui.theme.MasteryHigh
+import com.example.ui.theme.MasteryHighBg
 import com.example.ui.theme.MasteryLow
 import com.example.ui.theme.MasteryMid
+
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.text.style.TextOverflow
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,10 +95,17 @@ fun TeacherStudentDetailScreen(
     target: IntelligenceType?,
     note: String,
   ) -> Unit,
+  onSaveDuaAndObservedMi: (
+    studentId: String,
+    duaFlags: Set<DuaSupportFlag>,
+    observedScores: Map<IntelligenceType, Int>,
+  ) -> Unit,
+  onRotatePin: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val s = KairosStrings.ui(lang)
   val mi = MultipleIntelligencesStrings.ui(lang)
+  val ts = TeacherSuiteStrings.ui(lang)
   val context = LocalContext.current
   var showEraseDialog by remember { mutableStateOf(false) }
 
@@ -103,6 +123,16 @@ fun TeacherStudentDetailScreen(
     mutableStateOf(student.teacherAdaptationNote)
   }
   var adaptationSaved by remember(student.id) { mutableStateOf(false) }
+  var selectedDuaFlags by remember(student.id, student.duaFlagsCsv) {
+    mutableStateOf(DuaSupportFlag.parseCsv(student.duaFlagsCsv))
+  }
+  val observedMiScores = remember(student.id, student.miScoresCsv) {
+    mutableStateMapOf<IntelligenceType, Int>().apply {
+      IntelligenceType.entries.forEach { put(it, miProfile.scoreOf(it)) }
+    }
+  }
+  var screeningSaved by remember(student.id) { mutableStateOf(false) }
+  var pinRotatedFeedback by remember(student.id, student.pinCodesCsv) { mutableStateOf(false) }
 
   Box(
     modifier = modifier.fillMaxSize(),
@@ -293,6 +323,235 @@ fun TeacherStudentDetailScreen(
               .testTag("teacher_save_adaptation_button"),
           ) {
             Text(if (adaptationSaved) "✓ ${mi.miTeacherAdaptSaved}" else mi.miTeacherSaveAdapt)
+          }
+        }
+      }
+
+      // DUA Screening & Teacher Observed Intelligence Adjustment Card
+      Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(18.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(Icons.Rounded.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(
+              text = ts.duaScreeningTitle,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          Text(
+            text = ts.duaScreeningDesc,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            DuaSupportFlag.entries.forEach { flag ->
+              val active = flag in selectedDuaFlags
+              FilterChip(
+                selected = active,
+                onClick = {
+                  selectedDuaFlags = if (active) selectedDuaFlags - flag else selectedDuaFlags + flag
+                  screeningSaved = false
+                },
+                label = { Text("${flag.emoji} ${TeacherSuiteStrings.duaFlagLabel(flag, lang)}") },
+                modifier = Modifier
+                  .defaultMinSize(minHeight = 44.dp)
+                  .testTag("dua_flag_${flag.code}"),
+              )
+            }
+          }
+
+          Text(text = ts.miTeacherAdjustTitle, style = MaterialTheme.typography.labelLarge)
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IntelligenceType.entries.forEach { type ->
+              val score = observedMiScores[type] ?: 50
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = "${type.emoji} ${MultipleIntelligencesStrings.intelligenceName(type, lang)}",
+                  style = MaterialTheme.typography.bodySmall,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  OutlinedButton(
+                    onClick = {
+                      observedMiScores[type] = (score - 10).coerceAtLeast(15)
+                      screeningSaved = false
+                    },
+                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 40.dp),
+                  ) { Text("-10") }
+                  Text(
+                    text = "$score",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  OutlinedButton(
+                    onClick = {
+                      observedMiScores[type] = (score + 10).coerceAtMost(98)
+                      screeningSaved = false
+                    },
+                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 40.dp),
+                  ) { Text("+10") }
+                }
+              }
+            }
+          }
+
+          if (screeningSaved) {
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = MasteryHighBg,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "✓ ${ts.screeningSavedBanner}",
+                color = MasteryHigh,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(8.dp),
+              )
+            }
+          }
+
+          Button(
+            onClick = {
+              onSaveDuaAndObservedMi(student.id, selectedDuaFlags, observedMiScores.toMap())
+              screeningSaved = true
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .defaultMinSize(minHeight = 48.dp)
+              .testTag("save_dua_screening_button"),
+          ) {
+            Text(ts.saveScreeningButton)
+          }
+        }
+      }
+
+      // Course Initial Diagnostic Result Card
+      val diag = remember(student.courseDiagnosticSummary) {
+        CourseDiagnosticSummary.decode(student.courseDiagnosticSummary)
+      }
+      Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(18.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text = ts.diagnosticResultTitle,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+          if (diag == null) {
+            Text(
+              text = ts.diagnosticNotTaken,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            Text(
+              text = "${CurriculumStrings.courseShortName(diag.course, lang)} · ${diag.correctCount}/${diag.totalQuestions}",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.Bold,
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              diag.masteryByCompetence.forEach { (kc, pct) ->
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                  Text(
+                    text = "${kc.code}: $pct%",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Student Pictogram PIN Management Card
+      val pinEmojis = student.pinCodesCsv.split(",")
+        .mapNotNull { Pictogram.fromCode(it.trim())?.emoji }
+        .joinToString(" ")
+      Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(18.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Text(
+            text = ts.pinSectionTitle,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "${ts.currentPinLabel}: $pinEmojis",
+              style = MaterialTheme.typography.titleLarge,
+            )
+            OutlinedButton(
+              onClick = {
+                onRotatePin(student.id)
+                pinRotatedFeedback = true
+              },
+              modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("rotate_pin_button"),
+            ) {
+              Icon(Icons.Rounded.LockReset, contentDescription = null)
+              Spacer(Modifier.width(6.dp))
+              Text(ts.resetPinButton)
+            }
+          }
+          if (pinRotatedFeedback) {
+            Text(
+              text = "✓ ${ts.pinRotatedBanner}",
+              style = MaterialTheme.typography.labelMedium,
+              color = MasteryHigh,
+              fontWeight = FontWeight.Bold,
+            )
           }
         }
       }

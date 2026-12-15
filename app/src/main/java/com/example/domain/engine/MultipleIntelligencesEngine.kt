@@ -206,4 +206,13 @@ object MultipleIntelligencesEngine {
       )
     }
   }
+
+  fun aggregateClassProfile(students: List<StudentMiInput>): IntelligenceProfile {
+    val calibrated = students.filter { it.isCalibrated }
+    if (calibrated.isEmpty()) return IntelligenceProfile.defaultBaseline()
+    val avgMap = IntelligenceType.entries.associateWith { type ->
+      calibrated.map { it.profile.scoreOf(type) }.average().toInt().coerceIn(10, 100)
+    }
+    return IntelligenceProfile(avgMap)
+  }
 }

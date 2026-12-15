@@ -52,6 +52,8 @@ data class StudentEntity(
   val teacherAnchorIntelligence: String = "",
   val teacherTargetIntelligence: String = "",
   val teacherAdaptationNote: String = "",
+  val duaFlagsCsv: String = "",
+  val courseDiagnosticSummary: String = "",
 )
 
 @Entity(
@@ -124,4 +126,19 @@ data class TransversalProjectEntity(
   val miRolesText: String,
   val evaluationInstruments: String,
   val createdAt: Long,
+  val isActiveForClass: Boolean = false,
+)
+
+@Entity(
+  tableName = "project_evaluations",
+  indices = [Index(value = ["projectId"]), Index(value = ["classroomId"])],
+)
+data class ProjectEvaluationEntity(
+  @PrimaryKey val id: String,
+  val projectId: String,
+  val classroomId: String,
+  val studentId: String,
+  val criteriaLevelsCsv: String,
+  val evidenceNote: String,
+  val updatedAt: Long,
 )
